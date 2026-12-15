@@ -1,0 +1,8 @@
+MuseLink (Project Janus) — created by Ivan Shaw with Daedalus (Muse),
+a team effort. Unofficial prototype; not endorsed by Meta, Facebook,
+Muse, or Google. Credit requested if this idea is adopted; no payment
+requested.
+
+Copyright (c) 2026 Ivan Shaw. All rights reserved.
+No open-source or other license is granted yet. Licensing is a decision
+for Ivan Shaw to make explicitly before any public release or contribution.

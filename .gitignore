@@ -1,0 +1,15 @@
+# Build outputs / binaries — never publish
+bin/
+obj/
+dist/
+*.exe
+*.dll
+*.pdb
+*.zip
+__pycache__/
+*.pyc
+installer/payload.zip
+# Local config / secrets
+config.json
+audit.log
+.env

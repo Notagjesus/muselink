@@ -1,0 +1,97 @@
+MuseLink (Project Janus) — first run / friend setup
+MuseLink (Project Janus) — created by Ivan Shaw with Daedalus (Muse),
+a team effort. Unofficial prototype; not endorsed by Meta, Facebook,
+Muse, or Google.
+
+MuseLink is the doorway on your PC. It does not run the work itself —
+it allows YOUR Muse to run it on your computer, only while you
+allow it. You stay in control: grants are off by default, everything
+is audit-logged on your PC, and the kill switch stops it instantly.
+
+WHAT YOU NEED
+- A Windows PC and your own Muse.
+- Tailscale (free) — REQUIRED for now. MuseLink itself only listens
+  on your own PC (127.0.0.1:8765); Tailscale Serve gives your Muse a
+  private HTTPS route to it. Tailscale is never bundled, packaged,
+  or downloaded by MuseLink — you install it yourself from
+  https://tailscale.com/download . (An equivalent private tunnel
+  that can expose a local HTTPS endpoint also works; Tailscale is
+  the tested route.)
+
+SETUP, STEP BY STEP
+1. Install MuseLink: run MuseLink-Setup.exe. It is unsigned, so
+   Windows SmartScreen may warn — only continue if you got it from
+   Ivan/Sean through a channel you trust and the SHA-256 matches.
+   MuseLink opens with all control OFF.
+2. Install Tailscale from https://tailscale.com/download and sign
+   in. Then approve/connect your Muse to your tailnet when your
+   Muse asks (your Muse guides that side).
+3. Open PowerShell and run exactly:
+
+       tailscale serve --bg 8765
+
+   It prints an https://<your-pc>.<your-tailnet>.ts.net/ address.
+   That is the host your Muse will pair to. If it says Serve is not
+   enabled, follow the link it prints, enable it, and run it again.
+4. Pair your Muse: in MuseLink click "Copy token", then paste the
+   token ONLY into your Muse's secure connector page when your Muse
+   sends it to you, with the ts.net host from step 3 as the host.
+   NEVER paste the token into chat, email, or screenshots — treat it
+   like a password. The token rotates on every MuseLink start by
+   default, so after a restart you re-pair the same way (or untick
+   "Rotate token on startup" in MuseLink if that annoys you).
+5. Choose what your Muse may do. Nothing works until you allow it:
+   - Tick individual grants (screen+input, build/test/render,
+     download, run built apps, local Ollama worker, files in folders
+     you approve, clipboard, commands, shell, eyeballs) and click "Allow
+     selected for 30 minutes" or "Allow selected until I stop it".
+     Grants reset when MuseLink restarts.
+   - Or tick "Trust your Muse while token is active" for
+     frictionless work: all grants stay live across restarts while
+     the paired token is active. Token rotation, "Stop all now",
+     and the kill switch turn trust off.
+   - Files/commands only work inside folders you add with
+     "Add folder..." in MuseLink. None are approved by default.
+6. Stop everything any time: "Stop all now" in the window/tray, or
+   press Ctrl+Alt+Shift+Q. That kills grants, jobs, and commands
+   immediately. "Rotate token" revokes pairing instantly.
+
+UPGRADING FROM JANUS (pre-0.5.1)
+MuseLink is the new name for Janus (Project Janus). On first run, if
+%APPDATA%\Janus exists and %APPDATA%\MuseLink has no config yet,
+MuseLink copies your settings, token, audit log, and jobs to
+%APPDATA%\MuseLink. The old folder is left untouched and nothing in
+the new folder is overwritten, so your pairing/settings survive.
+Old Janus shortcuts are removed by the installer. Note: if "Rotate
+token on startup" was on (the default), the token still rotates on
+that first MuseLink start as usual and you re-pair once — your
+other settings, approved folders, and trusted-mode choice carry
+over (trusted mode itself turns off on token rotation, as before).
+
+HONEST LIMITS
+- No native Muse pairing yet: Tailscale (or equivalent) + secure-page
+  token is the bridge until Meta/Muse offer official pairing.
+- Windows may block input to admin/UAC/secure-desktop windows. That
+  is expected; MuseLink does not bypass it, type passwords, or
+  auto-start. No stealth mode.
+- The optional built-in relay tunnel exists for a future hosted
+  relay; friends should use the Tailscale steps above today.
+
+OPTIONAL LOCAL AI WORKER (OLLAMA)
+The local-worker grant lets your Muse use a free local model on
+your PC through Ollama. Ollama and models are NEVER bundled with
+MuseLink. During setup, if Ollama is missing you may tick an
+unchecked-by-default box to download the official installer from
+https://ollama.com/download/OllamaSetup.exe (about 2 GB; MuseLink
+verifies it is signed by Ollama Inc. before running it, visibly,
+never silently) and a second box to download a starter model.
+Setup scans your video card's VRAM (nvidia-smi/DXGI, RAM fallback)
+and only offers a model that fits with context headroom:
+  - ~8 GB+ VRAM: qwen2.5-coder:7b (about 4.7 GB, Apache-2.0)
+  - 4-8 GB VRAM: qwen2.5-coder:3b (about 1.9 GB, Qwen Research
+    Licence — non-commercial use only)
+  - under 4 GB VRAM: 3b on CPU only if you have 16 GB+ RAM (slow),
+    otherwise no model is offered at all.
+You may choose a smaller model, never a larger one than fits.
+Skip both boxes and MuseLink works as normal; the worker grant
+simply reports Ollama unavailable until you install it yourself.

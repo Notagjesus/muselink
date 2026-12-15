@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>MuseLink</AssemblyName>
+    <RootNamespace>Janus</RootNamespace>
+    <Product>MuseLink (Project Janus)</Product>
+    <Title>MuseLink (Project Janus) — Muse Windows Companion Prototype</Title>
+    <Company>Ivan Shaw with Daedalus (Muse)</Company>
+    <Authors>Ivan Shaw with Daedalus (Muse)</Authors>
+    <Copyright>Copyright (c) 2026 Ivan Shaw. All rights reserved.</Copyright>
+    <Version>0.6.1</Version>
+    <FileVersion>0.6.1.0</FileVersion>
+    <AssemblyVersion>0.6.1.0</AssemblyVersion>
+    <PublishSingleFile>true</PublishSingleFile>
+    <ApplicationIcon>..\..\assets\muselink.ico</ApplicationIcon>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\muselink.ico" LogicalName="muselink.ico" />
+  </ItemGroup>
+</Project>

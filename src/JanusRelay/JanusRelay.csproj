@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyName>MuseLinkRelay</AssemblyName>
+    <RootNamespace>JanusRelay</RootNamespace>
+    <Product>MuseLink Relay</Product>
+    <Title>MuseLink Relay — Muse Windows Companion Prototype</Title>
+    <Company>Ivan Shaw with Daedalus (Muse)</Company>
+    <Authors>Ivan Shaw with Daedalus (Muse)</Authors>
+    <Copyright>Copyright (c) 2026 Ivan Shaw. All rights reserved.</Copyright>
+    <Version>0.6.1</Version>
+  </PropertyGroup>
+</Project>

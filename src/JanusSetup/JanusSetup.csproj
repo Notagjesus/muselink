@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>MuseLink-Setup</AssemblyName>
+    <RootNamespace>JanusSetup</RootNamespace>
+    <Product>MuseLink Setup</Product>
+    <Title>MuseLink Setup — Muse Windows Companion Prototype</Title>
+    <Company>Ivan Shaw with Daedalus (Muse)</Company>
+    <Authors>Ivan Shaw with Daedalus (Muse)</Authors>
+    <Copyright>Copyright (c) 2026 Ivan Shaw. All rights reserved.</Copyright>
+    <Version>0.6.1</Version>
+    <PublishSingleFile>true</PublishSingleFile>
+    <ApplicationIcon>..\..\assets\muselink.ico</ApplicationIcon>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\installer\payload.zip" LogicalName="payload.zip" />
+  </ItemGroup>
+</Project>
