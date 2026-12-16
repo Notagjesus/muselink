@@ -228,7 +228,7 @@ internal static class OllamaOffer
         string target = Path.Combine(Path.GetTempPath(), "OllamaSetup.exe");
         using var handler = new HttpClientHandler { AllowAutoRedirect = false };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(30) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MuseLink-Setup/0.6.1");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("MuseLink-Setup/0.7.0");
 
         string url = OfficialDownloadUrl;
         for (int hop = 0; hop < 6; hop++)

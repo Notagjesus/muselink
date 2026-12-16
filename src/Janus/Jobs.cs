@@ -796,6 +796,7 @@ internal sealed class JobManager
                 : process.ExitCode == 0 ? "succeeded" : "failed";
             if (grantLost) job.Error = "job grant expired or was stopped";
             AuditLog.Write($"JOB finished id={job.Id} state={job.State} exit={job.ExitCode}");
+            EventFeed.Publish("job.finished", new { jobId = job.Id, jobType = job.Type, state = job.State, exitCode = job.ExitCode });
         }
         catch (Exception ex)
         {
@@ -805,6 +806,7 @@ internal sealed class JobManager
             job.StderrTail = stderr.ToString();
             job.FinishedAt = DateTimeOffset.Now;
             AuditLog.Write($"JOB finished id={job.Id} state=failed type={ex.GetType().Name}");
+            EventFeed.Publish("job.finished", new { jobId = job.Id, jobType = job.Type, state = job.State, exitCode = job.ExitCode });
         }
         finally
         {
@@ -887,6 +889,7 @@ internal sealed class JobManager
         {
             job.FinishedAt = DateTimeOffset.Now;
             AuditLog.Write($"JOB finished id={job.Id} state={job.State} exit={job.ExitCode}");
+            EventFeed.Publish("job.finished", new { jobId = job.Id, jobType = job.Type, state = job.State, exitCode = job.ExitCode });
         }
     }
 

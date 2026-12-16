@@ -6,6 +6,9 @@ using Microsoft.Win32;
 // MuseLink (Project Janus) installer. Tailscale is NOT bundled:
 // friends install it separately (see FIRST-RUN.txt). Per-user install, Start Menu
 // and desktop shortcuts, uninstaller. Run with /uninstall to remove.
+// Silent install: /silent (alias /S) — no dialogs, no Ollama offer, no
+// launch prompt; exit 0 on success, 1 on failure, 2 on bad usage; log to
+// %TEMP%\MuseLink-Setup.log (or /log=<path>). /uninstall /silent likewise.
 // Created by Ivan Shaw with Deadalus (Muse), a team effort, 2026-12-14.
 internal static class Program
 {
@@ -13,19 +16,56 @@ internal static class Program
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Programs", "MuseLink");
 
-    [STAThread]
-    private static void Main(string[] args)
+    private static bool Silent;
+    private static string LogPath;
+
+    private static void Log(string message)
     {
+        string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + message;
+        try { Console.WriteLine(line); } catch { }
+        if (LogPath != null)
+            try { File.AppendAllText(LogPath, line + Environment.NewLine); } catch { }
+    }
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Silent = args.Any(a =>
+            a.Equals("/silent", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("/S", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("--silent", StringComparison.OrdinalIgnoreCase));
+        string logArg = args.FirstOrDefault(a =>
+            a.StartsWith("/log=", StringComparison.OrdinalIgnoreCase));
+        if (Silent)
+            LogPath = logArg != null ? logArg.Substring(5)
+                : Path.Combine(Path.GetTempPath(), "MuseLink-Setup.log");
+
+        bool uninstall = args.Any(a =>
+            a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase));
+        if (uninstall) return Uninstall();
+
+        if (Silent)
+        {
+            Log("MuseLink 0.7.0 silent install starting. Target: " + InstallDir);
+            try
+            {
+                Install();
+                Log("Silent install succeeded. Ollama offer skipped; not launching.");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Log("Silent install FAILED: " + ex);
+                return 1;
+            }
+        }
+
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
-        bool uninstall = args.Any(a =>
-            a.Equals("/uninstall", StringComparison.OrdinalIgnoreCase));
-        if (uninstall) { Uninstall(); return; }
-
         var answer = MessageBox.Show(
-            "Install MuseLink 0.6.1?\n\n" +
+            "Install MuseLink 0.7.0?\n\n" +
             "MuseLink (Project Janus) is the doorway on your PC: it allows " +
             "your Muse to work on this computer only while you allow it. " +
             "Grants are off by default; you stay in control with a kill switch.\n\n" +
@@ -36,7 +76,7 @@ internal static class Program
             "Created by Ivan Shaw with Deadalus (Muse), a team effort. " +
             "Unofficial prototype; not endorsed by Meta, Facebook, Muse, or Google.",
             "MuseLink Setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
-        if (answer != DialogResult.OK) return;
+        if (answer != DialogResult.OK) return 2;
 
         try
         {
@@ -46,7 +86,7 @@ internal static class Program
         {
             MessageBox.Show("Install failed: " + ex.Message, "MuseLink Setup",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
-            return;
+            return 1;
         }
 
         // Optional Ollama offer (0.6.0): opt-in only, unchecked by
@@ -66,6 +106,7 @@ internal static class Program
         if (launch == DialogResult.Yes)
             Process.Start(new ProcessStartInfo(
                 Path.Combine(InstallDir, "MuseLink.exe")) { UseShellExecute = true });
+        return 0;
     }
 
     private static void Install()
@@ -81,7 +122,12 @@ internal static class Program
             if (!target.StartsWith(Path.GetFullPath(InstallDir), StringComparison.OrdinalIgnoreCase))
                 continue; // traversal guard
             Directory.CreateDirectory(Path.GetDirectoryName(target));
-            entry.ExtractToFile(target, overwrite: true);
+            // Retry: old MuseLink may still be exiting / unlocking its exe.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { entry.ExtractToFile(target, overwrite: true); break; }
+                catch (IOException) when (attempt < 30) { Thread.Sleep(1000); }
+            }
         }
 
         // Uninstaller is a copy of this setup exe.
@@ -108,19 +154,26 @@ internal static class Program
             @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseLink");
         key.SetValue("DisplayName", "MuseLink (Project Janus) — Muse Windows Companion Prototype");
         key.SetValue("UninstallString", $"\"{uninstaller}\" /uninstall");
-        key.SetValue("DisplayVersion", "0.6.1");
+        key.SetValue("DisplayVersion", "0.7.0");
         key.SetValue("DisplayIcon", museLinkExe + ",0");
         key.SetValue("Publisher", "Ivan Shaw with Deadalus (Muse)");
         key.SetValue("InstallLocation", InstallDir);
     }
 
-    private static void Uninstall()
+    private static int Uninstall()
     {
-        var answer = MessageBox.Show(
-            "Uninstall MuseLink? Your settings, audit log and jobs in " +
-            "%APPDATA%\\MuseLink are kept.",
-            "MuseLink Setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
-        if (answer != DialogResult.OK) return;
+        if (Silent) Log("MuseLink silent uninstall starting.");
+        else
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            var answer = MessageBox.Show(
+                "Uninstall MuseLink? Your settings, audit log and jobs in " +
+                "%APPDATA%\\MuseLink are kept.",
+                "MuseLink Setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+            if (answer != DialogResult.OK) return 2;
+        }
 
         string startMenu = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.Programs), "MuseLink");
@@ -136,13 +189,15 @@ internal static class Program
             TryDelete(Path.Combine(InstallDir, file));
         Registry.CurrentUser.DeleteSubKeyTree(
             @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseLink", false);
-        MessageBox.Show("MuseLink uninstalled.", "MuseLink Setup",
+        if (Silent) Log("Silent uninstall succeeded.");
+        else MessageBox.Show("MuseLink uninstalled.", "MuseLink Setup",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
         // Self-delete the uninstaller after exit.
         string self = Environment.ProcessPath;
         Process.Start(new ProcessStartInfo("cmd.exe",
             $"/c timeout /t 2 /nobreak >nul & del \"{self}\" & rmdir \"{InstallDir}\"")
         { CreateNoWindow = true, UseShellExecute = false });
+        return 0;
     }
 
     // 0.5.1 rename: remove pre-rename Janus shortcuts/registry entry

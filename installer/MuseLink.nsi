@@ -45,7 +45,7 @@ Section "MuseLink"
   WriteRegStr HKCU "Software\MuseLink" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseLink" "DisplayName" "MuseLink (Project Janus) — Muse Windows Companion Prototype"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseLink" "UninstallString" "$INSTDIR\Uninstall.exe"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseLink" "DisplayVersion" "0.6.1"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseLink" "DisplayVersion" "0.7.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseLink" "DisplayIcon" "$INSTDIR\muselink.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MuseLink" "Publisher" "Ivan Shaw with Daedalus (Muse)"
   ; 0.5.1 rename: remove pre-rename Janus shortcuts/registry.

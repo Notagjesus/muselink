@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -13,7 +14,7 @@ namespace Janus;
 internal static class Program
 {
     public const string AppName = "MuseLink";
-    public const string Version = "0.6.1";
+    public const string Version = "0.7.0";
     public const string CreditLine =
         "MuseLink (Project Janus) — created by Ivan Shaw with Deadalus (Muse), a team effort. " +
         "Unofficial prototype; not endorsed by Meta, Facebook, Muse, or Google. " +
@@ -33,6 +34,14 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        // Guard: a UI-thread fault (e.g. tray tooltip limits) must not
+        // take the doorway down with an unhandled-exception dialog.
+        // Log exception type only — messages can carry user data.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) =>
+            AuditLog.Write($"UI exception swallowed type={e.Exception.GetType().Name}");
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            AuditLog.Write($"Unhandled exception type={e.ExceptionObject?.GetType().Name ?? "unknown"}");
         Application.Run(new MainForm());
     }
 }
@@ -63,6 +72,17 @@ internal sealed class AppConfig
     // access and command working directories. Default none.
     public List<ApprovedRoot> ApprovedRoots { get; set; } = new();
     public string RelayUrl { get; set; } = "";
+    // Security (0.7.0): signed requests off by default (bearer pairing
+    // unchanged), sensitive gate on, home-network proximity gate off,
+    // banking/password blocklist always on (trusted cannot override).
+    public bool RequireSignedRequests { get; set; } = false;
+    public string MusePublicKey { get; set; } = "";
+    public bool SensitiveGateEnabled { get; set; } = true;
+    public bool ProximityGateEnabled { get; set; } = false;
+    public string HomeNetworkFingerprint { get; set; } = "";
+    public string UpdateManifestUrl { get; set; } = "";
+    public List<string> BlockedProcesses { get; set; } = new();
+    public List<string> BlockedTitles { get; set; } = new();
     public string DeviceId { get; set; } = "";
     public int Port { get; set; } = 8765;
 
@@ -206,7 +226,11 @@ internal sealed class AppConfig
 internal static class AuditLog
 {
     private static readonly object Gate = new();
+    private static string _lastHash;
 
+    // Tamper-evident hash chain (0.7.0): each line carries prev= and
+    // hash=SHA256(prev + line). Legacy pre-chain lines are skipped by
+    // verification and counted.
     public static void Write(string message)
     {
         try
@@ -214,13 +238,76 @@ internal static class AuditLog
             Directory.CreateDirectory(AppConfig.DataDirectory);
             lock (Gate)
             {
+                _lastHash ??= ReadLastHash();
+                string line = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz} {message}";
+                string hash = Convert.ToHexString(SHA256.HashData(
+                    Encoding.UTF8.GetBytes(_lastHash + line))).ToLowerInvariant();
                 File.AppendAllText(AppConfig.AuditLogPath,
-                    $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz} {message}{Environment.NewLine}");
+                    $"{line} prev={_lastHash[..16]} hash={hash}{Environment.NewLine}");
+                _lastHash = hash;
             }
         }
         catch
         {
             // Auditing must never crash the control app.
+        }
+    }
+
+    private static string ReadLastHash()
+    {
+        try
+        {
+            if (!File.Exists(AppConfig.AuditLogPath)) return new string('0', 64);
+            string last = File.ReadLines(AppConfig.AuditLogPath).LastOrDefault() ?? "";
+            int at = last.LastIndexOf(" hash=", StringComparison.Ordinal);
+            if (at >= 0)
+            {
+                string hash = last[(at + 6)..].Trim();
+                if (hash.Length == 64) return hash;
+            }
+        }
+        catch { }
+        return new string('0', 64);
+    }
+
+    public static object Verify()
+    {
+        lock (Gate)
+        {
+            if (!File.Exists(AppConfig.AuditLogPath))
+                return new { ok = true, lines = 0, chained = 0, legacy = 0, valid = true };
+            string[] lines = File.ReadAllLines(AppConfig.AuditLogPath);
+            string prev = new string('0', 64);
+            int chained = 0, legacy = 0, firstBad = -1;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                int hashAt = line.LastIndexOf(" hash=", StringComparison.Ordinal);
+                int prevAt = line.LastIndexOf(" prev=", StringComparison.Ordinal);
+                if (hashAt < 0 || prevAt < 0 || prevAt > hashAt)
+                {
+                    if (chained == 0) { legacy++; continue; }
+                    firstBad = i + 1; break;
+                }
+                string body = line[..prevAt];
+                string claimedPrev = line[(prevAt + 6)..hashAt];
+                string claimedHash = line[(hashAt + 6)..].Trim();
+                string expected = Convert.ToHexString(SHA256.HashData(
+                    Encoding.UTF8.GetBytes(prev + body))).ToLowerInvariant();
+                if (claimedPrev != prev[..16] || claimedHash != expected)
+                {
+                    firstBad = i + 1; break;
+                }
+                prev = claimedHash;
+                chained++;
+            }
+            AuditLog.Write($"AUDIT verify chained={chained} valid={firstBad < 0}");
+            return new
+            {
+                ok = true, lines = lines.Length, chained, legacy,
+                valid = firstBad < 0,
+                firstBadLine = firstBad < 0 ? (int?)null : firstBad
+            };
         }
     }
 }
@@ -240,17 +327,32 @@ internal sealed class SessionManager
     private bool _exec;
     private bool _shell;
     private bool _eyes;
+    private bool _ui;
+    private bool _events;
+    private bool _vault;
     private bool _trusted;
+    private bool _paused;
 
     // Raised when grants stop for any reason, so jobs can be killed too.
     public event Action<string> Stopped;
 
     // Untimed means "until stopped locally"; it is held only in memory,
     // so every app start still begins with all grants off.
+    public bool Paused
+    {
+        get { lock (_gate) return _paused; }
+    }
+
+    public void SetPaused(bool paused, string reason)
+    {
+        lock (_gate) _paused = paused;
+        AuditLog.Write($"SESSION {(paused ? "paused" : "resumed")} reason={reason}");
+    }
+
     private bool ActiveLocked =>
-        _trusted ||
-        ((_screenInput || _build || _download || _run || _worker || _files || _clipboard || _exec || _shell || _eyes) &&
-        (_untimed || (_expiresAt.HasValue && _expiresAt.Value > DateTimeOffset.Now)));
+        !_paused && (_trusted ||
+        ((_screenInput || _build || _download || _run || _worker || _files || _clipboard || _exec || _shell || _eyes || _ui || _events || _vault) &&
+        (_untimed || (_expiresAt.HasValue && _expiresAt.Value > DateTimeOffset.Now))));
 
     // Back-compat: Phase 1 "control" means the screen+input grant.
     public bool IsActive
@@ -308,6 +410,21 @@ internal sealed class SessionManager
         get { lock (_gate) return ActiveLocked && (_trusted || _eyes); }
     }
 
+    public bool UiAllowed
+    {
+        get { lock (_gate) return ActiveLocked && (_trusted || _ui); }
+    }
+
+    public bool EventsAllowed
+    {
+        get { lock (_gate) return ActiveLocked && (_trusted || _events); }
+    }
+
+    public bool VaultAllowed
+    {
+        get { lock (_gate) return ActiveLocked && (_trusted || _vault); }
+    }
+
     public bool AnyActive
     {
         get { lock (_gate) return ActiveLocked; }
@@ -349,7 +466,11 @@ internal sealed class SessionManager
                 exec = active && (_trusted || _exec),
                 shell = active && (_trusted || _shell),
                 eyes = active && (_trusted || _eyes),
+                ui = active && (_trusted || _ui),
+                events = active && (_trusted || _events),
+                vault = active && (_trusted || _vault),
                 trustedMode = _trusted,
+                paused = _paused,
                 expiresAt = active && !_trusted && !_untimed ? _expiresAt?.ToString("o") : null,
                 untimed = active && (_trusted || _untimed),
                 mode = !active ? null : _trusted ? "trusted" : _untimed ? "untimed" : "timed"
@@ -357,7 +478,7 @@ internal sealed class SessionManager
         }
     }
 
-    public void Allow(TimeSpan duration, bool screenInput, bool build, bool download, bool run, bool worker, bool files, bool clipboard, bool exec, bool shell, bool eyes)
+    public void Allow(TimeSpan duration, bool screenInput, bool build, bool download, bool run, bool worker, bool files, bool clipboard, bool exec, bool shell, bool eyes, bool ui, bool events, bool vault)
     {
         lock (_gate)
         {
@@ -373,11 +494,14 @@ internal sealed class SessionManager
             _exec = exec;
             _shell = shell;
             _eyes = eyes;
+            _ui = ui;
+            _events = events;
+            _vault = vault;
         }
-        AuditLog.Write($"SESSION allowed mode=timed minutes={duration.TotalMinutes:0} screenInput={screenInput} build={build} download={download} run={run} worker={worker} files={files} clipboard={clipboard} exec={exec} shell={shell} eyes={eyes}");
+        AuditLog.Write($"SESSION allowed mode=timed minutes={duration.TotalMinutes:0} screenInput={screenInput} build={build} download={download} run={run} worker={worker} files={files} clipboard={clipboard} exec={exec} shell={shell} eyes={eyes} ui={ui} events={events} vault={vault}");
     }
 
-    public void AllowUntimed(bool screenInput, bool build, bool download, bool run, bool worker, bool files, bool clipboard, bool exec, bool shell, bool eyes)
+    public void AllowUntimed(bool screenInput, bool build, bool download, bool run, bool worker, bool files, bool clipboard, bool exec, bool shell, bool eyes, bool ui, bool events, bool vault)
     {
         lock (_gate)
         {
@@ -393,8 +517,11 @@ internal sealed class SessionManager
             _exec = exec;
             _shell = shell;
             _eyes = eyes;
+            _ui = ui;
+            _events = events;
+            _vault = vault;
         }
-        AuditLog.Write($"SESSION allowed mode=untimed screenInput={screenInput} build={build} download={download} run={run} worker={worker} files={files} clipboard={clipboard} exec={exec} shell={shell} eyes={eyes}");
+        AuditLog.Write($"SESSION allowed mode=untimed screenInput={screenInput} build={build} download={download} run={run} worker={worker} files={files} clipboard={clipboard} exec={exec} shell={shell} eyes={eyes} ui={ui} events={events} vault={vault}");
     }
 
     public void SetTrusted(bool enabled, string reason)
@@ -406,7 +533,7 @@ internal sealed class SessionManager
             {
                 _untimed = true;
                 _expiresAt = null;
-                _screenInput = _build = _download = _run = _worker = _files = _clipboard = _exec = _shell = _eyes = true;
+                _screenInput = _build = _download = _run = _worker = _files = _clipboard = _exec = _shell = _eyes = _ui = _events = _vault = true;
             }
         }
         AuditLog.Write($"TRUSTED {(enabled ? "on" : "off")} reason={reason}");
@@ -424,7 +551,8 @@ internal sealed class SessionManager
             wasTrusted = _trusted;
             _expiresAt = null;
             _untimed = false;
-            _screenInput = _build = _download = _run = _worker = _files = _clipboard = _exec = _shell = _eyes = false;
+            _paused = false;
+            _screenInput = _build = _download = _run = _worker = _files = _clipboard = _exec = _shell = _eyes = _ui = _events = _vault = false;
             if (disableTrusted) _trusted = false;
         }
         if (disableTrusted && wasTrusted)
@@ -671,6 +799,8 @@ internal sealed class ControlServer : IDisposable
     private readonly JobManager _jobs;
     private readonly OllamaWorker _worker = new();
     private readonly ExecService _exec = new();
+    private readonly ShellSessions _shellSessions = new();
+    private readonly EventFeed _events;
     private readonly SemaphoreSlim _concurrency = new(4, 4);
     private readonly object _rateGate = new();
     private readonly Queue<DateTimeOffset> _requestTimes = new();
@@ -679,6 +809,7 @@ internal sealed class ControlServer : IDisposable
     private Task _acceptLoop;
 
     public string LastError { get; private set; } = "";
+    public static DateTimeOffset LastRequestAt { get; private set; } = DateTimeOffset.MinValue;
     public bool IsRunning => _listener != null;
 
     public ControlServer(AppConfig config, SessionManager session)
@@ -686,8 +817,10 @@ internal sealed class ControlServer : IDisposable
         _config = config;
         _session = session;
         _jobs = new JobManager(session);
-        // Kill switch / Stop / exit also stops running jobs.
-        _session.Stopped += reason => { _jobs.CancelAll(reason); _worker.CancelAll(reason); _exec.CancelAll(reason); };
+        _events = new EventFeed(config, session);
+        EyesService.Config = config;
+        // Kill switch / Stop / exit also stops running jobs/sessions/watchers.
+        _session.Stopped += reason => { _jobs.CancelAll(reason); _worker.CancelAll(reason); _exec.CancelAll(reason); _shellSessions.CancelAll(reason); _events.StopWatchers(reason); };
     }
 
     public void Start()
@@ -699,11 +832,13 @@ internal sealed class ControlServer : IDisposable
         _listener.Start();
         _cancellation = new CancellationTokenSource();
         _acceptLoop = Task.Run(() => AcceptLoop(_cancellation.Token));
+        _events.Start();
         AuditLog.Write($"SERVER started bind={_config.BindAddress} port={_config.Port}");
     }
 
     public void Stop()
     {
+        try { _events.Stop(); } catch { }
         try { _cancellation?.Cancel(); } catch { }
         try { _listener?.Stop(); } catch { }
         _listener = null;
@@ -811,7 +946,7 @@ internal sealed class ControlServer : IDisposable
 
     private sealed record HttpRequest(
         string Method, string Path, Dictionary<string, string> Headers, byte[] Body,
-        Dictionary<string, string> Query);
+        Dictionary<string, string> Query, string RawPath = null);
 
     private bool IsAuthorizedHeaders(Dictionary<string, string> headers)
     {
@@ -881,7 +1016,10 @@ internal sealed class ControlServer : IDisposable
             path.EndsWith("/files", StringComparison.Ordinal);
         long maxBody = isUpload ? JobManager.MaxUploadBytes
             : method == "PUT" && path == "/files" ? FileService.MaxFileBytes
+            : method == "PUT" && path == "/vault" ? VaultService.MaxVaultBytes
             : path == "/clipboard" ? 1048576
+            : path is "/files/patch" or "/exec/batch" or "/ui/action" ? 1048576
+            : path == "/e2e" ? 2097152
             : path == "/worker/ollama" ? 262144 : 65536;
         long contentLength = 0;
         if (headers.TryGetValue("Content-Length", out string lengthText))
@@ -892,7 +1030,7 @@ internal sealed class ControlServer : IDisposable
 
         // Do not read a large body from an unauthenticated caller.
         if (path != "/health" && !isAuthorized(headers))
-            return new HttpRequest(method, path, headers, Array.Empty<byte>(), query);
+            return new HttpRequest(method, path, headers, Array.Empty<byte>(), query, first[1]);
 
         using var bodyStream = new MemoryStream();
         byte[] already = buffer.Skip(headerEnd + 4).ToArray();
@@ -906,7 +1044,7 @@ internal sealed class ControlServer : IDisposable
             bodyStream.Write(readChunk, 0, read);
         }
 
-        return new HttpRequest(method, path, headers, bodyStream.ToArray(), query);
+        return new HttpRequest(method, path, headers, bodyStream.ToArray(), query, first[1]);
     }
 
     private static int IndexOfHeaderEnd(List<byte> buffer)
@@ -934,7 +1072,7 @@ internal sealed class ControlServer : IDisposable
         return CryptographicOperations.FixedTimeEquals(suppliedHash, expectedHash);
     }
 
-    private async Task<int> Route(NetworkStream stream, HttpRequest request)
+    private async Task<int> Route(Stream stream, HttpRequest request, bool innerE2e = false)
     {
         if (request.Method == "GET" && request.Path == "/health")
         {
@@ -946,6 +1084,99 @@ internal sealed class ControlServer : IDisposable
         {
             await WriteJson(stream, 401, new { ok = false, error = "unauthorized" });
             return 401;
+        }
+
+        LastRequestAt = DateTimeOffset.Now;
+
+        if (!innerE2e && _config.RequireSignedRequests && request.Path != "/security/register-key" &&
+            !DeviceKeys.VerifySigned(_config, request.Method, request.RawPath ?? request.Path,
+                request.Body, request.Headers, out string signError))
+        {
+            await WriteJson(stream, 401, new { ok = false, error = signError });
+            return 401;
+        }
+
+        if (HomeNetwork.Paused(_config) && request.Path != "/status")
+        {
+            await WriteJson(stream, 403, new
+            {
+                ok = false,
+                error = "proximity gate: not on the home network, grants paused"
+            });
+            return 403;
+        }
+
+        if (request.Method == "POST" && request.Path == "/security/register-key")
+        {
+            using var doc = JsonDocument.Parse(
+                request.Body.Length == 0 ? "{}" : Encoding.UTF8.GetString(request.Body));
+            string key = WishlistJson.Req(doc.RootElement, "publicKeySpkiBase64", 4096);
+            using var probe = ECDsa.Create();
+            probe.ImportSubjectPublicKeyInfo(Convert.FromBase64String(key), out _);
+            _config.MusePublicKey = key;
+            _config.Save();
+            AuditLog.Write("SECURITY muse signing key registered");
+            await WriteJson(stream, 200, new
+            {
+                ok = true,
+                fingerprint = DeviceKeys.Fingerprint(key),
+                requireSignedRequests = _config.RequireSignedRequests
+            });
+            return 200;
+        }
+
+        if (request.Method == "GET" && request.Path == "/audit/verify")
+        {
+            await WriteJson(stream, 200, AuditLog.Verify());
+            return 200;
+        }
+
+        if (request.Method == "GET" && request.Path == "/update/check")
+        {
+            try
+            {
+                await WriteJson(stream, 200, await UpdateService.CheckAsync(_config));
+                return 200;
+            }
+            catch (Exception ex) when (ex is ArgumentException or HttpRequestException or JsonException)
+            {
+                await WriteJson(stream, 502, new { ok = false, error = ex.Message });
+                return 502;
+            }
+        }
+
+        if (request.Method == "POST" && request.Path == "/e2e")
+        {
+            using var doc = JsonDocument.Parse(
+                request.Body.Length == 0 ? "{}" : Encoding.UTF8.GetString(request.Body));
+            var (innerMethod, innerPath, innerBody, key) = E2eService.Decrypt(doc.RootElement);
+            string[] innerParts = innerPath.Split('?', 2);
+            var innerQuery = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (innerParts.Length == 2)
+                foreach (string pair in innerParts[1].Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string[] kv = pair.Split('=', 2);
+                    innerQuery[Uri.UnescapeDataString(kv[0])] =
+                        kv.Length == 2 ? Uri.UnescapeDataString(kv[1].Replace('+', ' ')) : "";
+                }
+            var inner = new HttpRequest(innerMethod.ToUpperInvariant(),
+                Uri.UnescapeDataString(innerParts[0]), request.Headers, innerBody, innerQuery);
+            using var capture = new MemoryStream();
+            if (inner.Path == "/e2e") throw new ArgumentException("nested /e2e is not allowed");
+            int innerStatus = await Route(capture, inner, innerE2e: true);
+            byte[] raw = capture.ToArray();
+            int split = -1;
+            for (int i = 0; i + 3 < raw.Length; i++)
+                if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n')
+                { split = i; break; }
+            string head = split >= 0 ? Encoding.ASCII.GetString(raw[..split]) : "";
+            string contentType = head.Split("\r\n")
+                .FirstOrDefault(l => l.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase))
+                ?["Content-Type:".Length..].Trim() ?? "application/json";
+            byte[] innerResponseBody = split >= 0 ? raw[(split + 4)..] : raw;
+            await WriteJson(stream, 200,
+                E2eService.EncryptResponse(key, innerStatus, contentType, innerResponseBody));
+            return 200;
         }
 
         if (request.Method == "GET" && request.Path == "/status")
@@ -966,7 +1197,20 @@ internal sealed class ControlServer : IDisposable
                 screen = new { left = bounds.Left, top = bounds.Top, width = bounds.Width, height = bounds.Height },
                 coordinates = "normalized 0-1000 across the virtual screen",
                 grants = _session.GrantsDto(),
-                approvedRoots = _config.ApprovedRoots.Select(r => new { id = r.Id, path = r.Path }).ToArray()
+                security = new
+                {
+                    requireSignedRequests = _config.RequireSignedRequests,
+                    museKeyFingerprint = DeviceKeys.Fingerprint(_config.MusePublicKey),
+                    devicePublicKey = DeviceKeys.DevicePublicKeyBase64,
+                    deviceFingerprint = DeviceKeys.Fingerprint(DeviceKeys.DevicePublicKeyBase64),
+                    sensitiveGate = _config.SensitiveGateEnabled,
+                    proximityGate = _config.ProximityGateEnabled,
+                    proximityPaused = HomeNetwork.Paused(_config),
+                    homeNetworkSeen = HomeNetwork.HomeSeen(_config),
+                    networkFingerprint = HomeNetwork.CurrentFingerprint()?[..16],
+                    paused = _session.Paused
+                },
+                approvedRoots = _config.ApprovedRoots.Select(r => new { id = r.Id, path = r.Path, access = r.Access }).ToArray()
             });
             return 200;
         }
@@ -976,6 +1220,15 @@ internal sealed class ControlServer : IDisposable
             await WriteJson(stream, 200, Capabilities.Detect());
             return 200;
         }
+
+        if (request.Path.StartsWith("/ui/", StringComparison.Ordinal) ||
+            request.Path == "/windows/screenshot" || request.Path == "/events" ||
+            request.Path == "/vault" || request.Path == "/vault/list" ||
+            request.Path.StartsWith("/index/", StringComparison.Ordinal) ||
+            request.Path.StartsWith("/shell/", StringComparison.Ordinal) ||
+            request.Path == "/exec/batch" ||
+            request.Path is "/files/search" or "/files/patch" or "/files/patch/undo")
+            return await RouteWishlist(stream, request);
 
         if (request.Path == "/worker/ollama" || request.Path == "/worker/ollama/models")
             return await RouteWorker(stream, request);
@@ -1012,10 +1265,30 @@ internal sealed class ControlServer : IDisposable
             return 403;
         }
 
+        var foregroundWindow = EyesService.Find(null, null);
+        if (foregroundWindow != null &&
+            SecurityService.IsBlocked(_config, foregroundWindow.Process, foregroundWindow.Title))
+        {
+            AuditLog.Write("REDACTION blocked foreground control refused");
+            await WriteJson(stream, 403, new
+            {
+                ok = false,
+                error = "foreground app is on the banking/password blocklist; control refused"
+            });
+            return 403;
+        }
+
         if (request.Method == "GET" && request.Path == "/screen.png")
         {
-            byte[] png = ScreenCapture.CapturePng();
-            await WriteResponse(stream, 200, "image/png", png);
+            var shot = CaptureService.Screen(request.Query);
+            if (shot.Unchanged)
+            {
+                await WriteResponse(stream, 304, shot.ContentType, Array.Empty<byte>(),
+                    new() { ["X-MuseLink-Hash"] = shot.Hash });
+                return 304;
+            }
+            await WriteResponse(stream, 200, shot.ContentType, shot.Data,
+                new() { ["X-MuseLink-Hash"] = shot.Hash });
             return 200;
         }
 
@@ -1083,7 +1356,157 @@ internal sealed class ControlServer : IDisposable
         return 200;
     }
 
-    private async Task<int> RouteEyes(NetworkStream stream, HttpRequest request)
+    // Wishlist (0.7.0): UI automation, window screenshot, search/patch,
+    // batch + persistent shell, event feed, vault + index. Each behind
+    // its own grant (or the mapped existing grant), live in trusted mode.
+    private async Task<int> RouteWishlist(Stream stream, HttpRequest request)
+    {
+        string Q(string name) => request.Query.TryGetValue(name, out string v) ? v : null;
+        async Task<int> Deny(string grant)
+        {
+            await WriteJson(stream, 403, new { ok = false, error = $"{grant} grant is not approved; allow it locally in MuseLink or enable trusted mode" });
+            return 403;
+        }
+        JsonDocument Body() => JsonDocument.Parse(
+            request.Body.Length == 0 ? "{}" : Encoding.UTF8.GetString(request.Body));
+
+        try
+        {
+            if (request.Path == "/ui/tree" && request.Method == "GET")
+            {
+                if (!_session.UiAllowed) return await Deny("UI automation");
+                await WriteJson(stream, 200, UiService.Tree(_config, Q("pid"), Q("title"), Q("maxDepth"), Q("maxNodes")));
+                return 200;
+            }
+            if (request.Path == "/ui/action" && request.Method == "POST")
+            {
+                if (!_session.UiAllowed) return await Deny("UI automation");
+                using var doc = Body();
+                await WriteJson(stream, 200, UiService.Action(_config, doc.RootElement));
+                return 200;
+            }
+            if (request.Path == "/windows/screenshot" && request.Method == "GET")
+            {
+                if (!_session.EyesAllowed) return await Deny("eyeballs");
+                var shot = CaptureService.Window(_config, request.Query);
+                if (shot.Unchanged)
+                {
+                    await WriteResponse(stream, 304, shot.ContentType, Array.Empty<byte>(),
+                        new() { ["X-MuseLink-Hash"] = shot.Hash });
+                    return 304;
+                }
+                await WriteResponse(stream, 200, shot.ContentType, shot.Data,
+                    new() { ["X-MuseLink-Hash"] = shot.Hash });
+                return 200;
+            }
+            if (request.Path == "/files/search" && request.Method == "POST")
+            {
+                if (!_session.FilesAllowed) return await Deny("files");
+                using var doc = Body();
+                await WriteJson(stream, 200, SearchPatchService.Search(_config, doc.RootElement));
+                return 200;
+            }
+            if (request.Path == "/files/patch" && request.Method == "POST")
+            {
+                if (!_session.FilesAllowed) return await Deny("files");
+                using var doc = Body();
+                await WriteJson(stream, 200, SearchPatchService.Patch(_config, doc.RootElement));
+                return 200;
+            }
+            if (request.Path == "/files/patch/undo" && request.Method == "POST")
+            {
+                if (!_session.FilesAllowed) return await Deny("files");
+                using var doc = Body();
+                await WriteJson(stream, 200, SearchPatchService.Undo(_config, doc.RootElement));
+                return 200;
+            }
+            if (request.Path == "/exec/batch" && request.Method == "POST")
+            {
+                if (!_session.ExecAllowed) return await Deny("command");
+                using var doc = Body();
+                await WriteJson(stream, 200, await BatchService.RunAsync(
+                    _config, _exec, doc.RootElement, _session.ShellAllowed));
+                return 200;
+            }
+            if (request.Path == "/shell/session" && request.Method == "POST")
+            {
+                if (!_session.ShellAllowed) return await Deny("shell");
+                using var doc = Body();
+                await WriteJson(stream, 201, _shellSessions.Create(_config, doc.RootElement));
+                return 201;
+            }
+            if (request.Path == "/shell/session" && request.Method == "GET")
+            {
+                if (!_session.ShellAllowed) return await Deny("shell");
+                await WriteJson(stream, 200, _shellSessions.List());
+                return 200;
+            }
+            if (request.Path.StartsWith("/shell/session/", StringComparison.Ordinal) &&
+                request.Method == "POST")
+            {
+                if (!_session.ShellAllowed) return await Deny("shell");
+                string[] parts = request.Path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length == 4 && parts[3] == "run")
+                {
+                    using var doc = Body();
+                    await WriteJson(stream, 200, await _shellSessions.RunAsync(parts[2], doc.RootElement));
+                    return 200;
+                }
+                if (parts.Length == 4 && parts[3] == "close")
+                {
+                    await WriteJson(stream, 200, _shellSessions.Close(parts[2]));
+                    return 200;
+                }
+            }
+            if (request.Path == "/events" && request.Method == "GET")
+            {
+                if (!_session.EventsAllowed) return await Deny("event feed");
+                await WriteJson(stream, 200, _events.Poll(Q("since"), Q("limit")));
+                return 200;
+            }
+            if (request.Path == "/vault" && request.Method == "PUT")
+            {
+                if (!_session.VaultAllowed) return await Deny("memory vault");
+                await WriteJson(stream, 200, VaultService.Put(Q("name"), request.Body));
+                return 200;
+            }
+            if (request.Path == "/vault" && request.Method == "GET")
+            {
+                if (!_session.VaultAllowed) return await Deny("memory vault");
+                byte[] data = VaultService.Get(Q("name"));
+                await WriteResponse(stream, 200, "application/octet-stream", data);
+                return 200;
+            }
+            if (request.Path == "/vault/list" && request.Method == "GET")
+            {
+                if (!_session.VaultAllowed) return await Deny("memory vault");
+                await WriteJson(stream, 200, VaultService.List());
+                return 200;
+            }
+            if (request.Path == "/index/build" && request.Method == "POST")
+            {
+                if (!_session.VaultAllowed) return await Deny("memory vault/index");
+                using var doc = Body();
+                await WriteJson(stream, 200, IndexService.Build(_config, doc.RootElement));
+                return 200;
+            }
+            if (request.Path == "/index/search" && request.Method == "GET")
+            {
+                if (!_session.VaultAllowed) return await Deny("memory vault/index");
+                await WriteJson(stream, 200, IndexService.Search(Q("root"), Q("q")));
+                return 200;
+            }
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            await WriteJson(stream, 403, new { ok = false, error = ex.Message });
+            return 403;
+        }
+        await WriteJson(stream, 404, new { ok = false, error = "not found" });
+        return 404;
+    }
+
+    private async Task<int> RouteEyes(Stream stream, HttpRequest request)
     {
         // Eyeballs (0.6.0): own grant tier, live in trusted mode.
         // Metadata and hashes only; no window contents, no images.
@@ -1112,7 +1535,7 @@ internal sealed class ControlServer : IDisposable
         return 404;
     }
 
-    private async Task<int> RouteDirect(NetworkStream stream, HttpRequest request)
+    private async Task<int> RouteDirect(Stream stream, HttpRequest request)
     {
         // Direct powers (0.5.0): each its own grant tier, live in
         // trusted mode. Files/exec are scoped to approved roots.
@@ -1178,6 +1601,11 @@ internal sealed class ControlServer : IDisposable
                 request.Body.Length == 0 ? "{}" : Encoding.UTF8.GetString(request.Body));
             try
             {
+                string programText = WishlistJson.Str(document.RootElement, "program", 512) ?? "";
+                string commandText = WishlistJson.Str(document.RootElement, "command", 8192) ?? "";
+                if (SecurityService.IsBlocked(_config, programText, ""))
+                    throw new UnauthorizedAccessException("program is on the banking/password blocklist");
+                SecurityService.GateText(_config, commandText + " " + programText, "command");
                 await WriteJson(stream, 200,
                     await _exec.RunAsync(_config, document.RootElement, _session.ShellAllowed));
                 return 200;
@@ -1193,7 +1621,7 @@ internal sealed class ControlServer : IDisposable
         return 404;
     }
 
-    private async Task<int> RouteWorker(NetworkStream stream, HttpRequest request)
+    private async Task<int> RouteWorker(Stream stream, HttpRequest request)
     {
         // Local-worker module: own grant tier, live in trusted mode.
         if (!_session.WorkerAllowed)
@@ -1239,7 +1667,7 @@ internal sealed class ControlServer : IDisposable
         _ => _session.BuildAllowed
     };
 
-    private async Task<int> RouteJobs(NetworkStream stream, HttpRequest request)
+    private async Task<int> RouteJobs(Stream stream, HttpRequest request)
     {
         // Grant per job type: build types need the build grant, download
         // needs the download grant, run needs the run grant. Trusted mode
@@ -1296,6 +1724,10 @@ internal sealed class ControlServer : IDisposable
         {
             using var document = JsonDocument.Parse(
                 request.Body.Length == 0 ? "{}" : Encoding.UTF8.GetString(request.Body));
+            if (requiredType == "download")
+                SecurityService.Gate(_config, "install", "download job");
+            if (requiredType == "run")
+                SecurityService.Gate(_config, "install", "run job");
             var job = _jobs.Create(document.RootElement);
             await WriteJson(stream, 201, job.ToDto());
             return 201;
@@ -1387,17 +1819,18 @@ internal sealed class ControlServer : IDisposable
             ? value.GetBoolean()
             : fallback;
 
-    private static async Task WriteJson(NetworkStream stream, int status, object payload)
+    private static async Task WriteJson(Stream stream, int status, object payload)
     {
         byte[] body = JsonSerializer.SerializeToUtf8Bytes(payload);
         await WriteResponse(stream, status, "application/json; charset=utf-8", body);
     }
 
-    private static async Task WriteResponse(NetworkStream stream, int status, string contentType, byte[] body)
+    private static async Task WriteResponse(Stream stream, int status, string contentType, byte[] body, Dictionary<string,string> extraHeaders = null)
     {
         string reason = status switch
         {
             200 => "OK", 201 => "Created", 400 => "Bad Request", 401 => "Unauthorized",
+            304 => "Not Modified",
             403 => "Forbidden", 404 => "Not Found", 429 => "Too Many Requests",
             502 => "Bad Gateway",
             503 => "Service Unavailable", _ => "Internal Server Error"
@@ -1408,7 +1841,9 @@ internal sealed class ControlServer : IDisposable
             $"Content-Length: {body.Length}\r\n" +
             "Cache-Control: no-store\r\n" +
             "X-Content-Type-Options: nosniff\r\n" +
-            "Connection: close\r\n\r\n";
+            "Connection: close\r\n" +
+            (extraHeaders == null ? "" : string.Concat(extraHeaders.Select(h => $"{h.Key}: {h.Value}\r\n"))) +
+            "\r\n";
         byte[] headerBytes = Encoding.ASCII.GetBytes(headers);
         await stream.WriteAsync(headerBytes, 0, headerBytes.Length);
         await stream.WriteAsync(body, 0, body.Length);
@@ -1453,6 +1888,17 @@ internal sealed class MainForm : Form
     private readonly CheckBox _grantExec = new();
     private readonly CheckBox _grantShell = new();
     private readonly CheckBox _grantEyes = new();
+    private readonly CheckBox _grantUi = new();
+    private readonly CheckBox _grantEvents = new();
+    private readonly CheckBox _grantVault = new();
+    private readonly Label _activeLabel = new();
+    private readonly CheckBox _requireSigned = new();
+    private readonly CheckBox _sensitiveGate = new();
+    private readonly CheckBox _proximityGate = new();
+    private readonly TextBox _blockedProcessesBox = new();
+    private readonly TextBox _blockedTitlesBox = new();
+    private readonly TextBox _updateUrlBox = new();
+    private readonly Label _fingerprintLabel = new();
     private readonly ListBox _rootsBox = new();
     private readonly CheckBox _trustedMode = new();
     private readonly CheckBox _tunnelEnabled = new();
@@ -1525,6 +1971,16 @@ internal sealed class MainForm : Form
         _grantEyes.Location = new Point(570, 206);
         _grantEyes.AutoSize = true;
 
+        _grantUi.Text = "UI automation";
+        _grantUi.Location = new Point(26, 230);
+        _grantUi.AutoSize = true;
+        _grantEvents.Text = "Event feed";
+        _grantEvents.Location = new Point(170, 230);
+        _grantEvents.AutoSize = true;
+        _grantVault.Text = "Memory vault + index";
+        _grantVault.Location = new Point(290, 230);
+        _grantVault.AutoSize = true;
+
         _trustedMode.Text = "Trust your Muse while token is active (all grants live; rotation/kill switch turns it off)";
         _trustedMode.Location = new Point(220, 182);
         _trustedMode.AutoSize = true;
@@ -1537,13 +1993,13 @@ internal sealed class MainForm : Form
             SetTrustedMode(_trustedMode.Checked, "local-checkbox");
         };
 
-        var allowButton = MakeButton("Allow selected for 30 minutes", 26, 238, 250);
+        var allowButton = MakeButton("Allow selected for 30 minutes", 26, 262, 250);
         allowButton.Click += (_, _) => AllowControl(untimed: false);
-        var allowUntimedButton = MakeButton("Allow selected until I stop it", 290, 238, 250);
+        var allowUntimedButton = MakeButton("Allow selected until I stop it", 290, 262, 250);
         allowUntimedButton.Click += (_, _) => AllowControl(untimed: true);
-        var stopButton = MakeButton("Stop all now", 554, 238, 150);
+        var stopButton = MakeButton("Stop all now", 554, 262, 150);
         stopButton.Click += (_, _) => StopControl("local-button");
-        var aboutButton = MakeButton("About / credits", 26, 282, 170);
+        var aboutButton = MakeButton("About / credits", 26, 306, 170);
         aboutButton.Click += (_, _) => ShowAbout();
 
         var bindLabel = MakeLabel("Bind address (127.0.0.1 is safest):", 26, 334);
@@ -1605,12 +2061,22 @@ internal sealed class MainForm : Form
         };
 
         var rootsLabel = MakeLabel(
-            "Approved folders for files/commands (none by default; your Muse can only touch these):", 26, 592);
+            "Approved folders for files/commands (none by default; double-click toggles read-only):", 26, 592);
         _rootsBox.Location = new Point(26, 618);
         _rootsBox.Size = new Size(500, 74);
         RefreshRootsBox();
         var addRootButton = MakeButton("Add folder...", 540, 618, 160);
         addRootButton.Click += (_, _) => AddApprovedRoot();
+        _rootsBox.DoubleClick += (_, _) =>
+        {
+            int index = _rootsBox.SelectedIndex;
+            if (index < 0 || index >= _config.ApprovedRoots.Count) return;
+            var root = _config.ApprovedRoots[index];
+            root.Access = root.ReadOnly ? "readwrite" : "readonly";
+            _config.Save();
+            AuditLog.Write($"ROOTS access id={root.Id} access={root.Access}");
+            RefreshRootsBox();
+        };
         var removeRootButton = MakeButton("Remove selected", 540, 658, 160);
         removeRootButton.Click += (_, _) => RemoveApprovedRoot();
 
@@ -1651,20 +2117,130 @@ internal sealed class MainForm : Form
         var credit = new Label
         {
             Text = Program.CreditLine,
-            Location = new Point(26, 1002),
+            Location = new Point(26, 1024),
             Size = new Size(690, 48),
             ForeColor = Color.DimGray
+        };
+
+        _activeLabel.Location = new Point(220, 314);
+        _activeLabel.AutoSize = true;
+        _activeLabel.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
+        _activeLabel.Text = "○ Muse idle";
+        var pauseButton = MakeButton("Pause / resume Muse", 430, 306, 200);
+        pauseButton.Click += (_, _) =>
+        {
+            _session.SetPaused(!_session.Paused, "local-button");
+            RefreshStatus();
+        };
+
+        _requireSigned.Text = "Require signed requests";
+        _requireSigned.Location = new Point(26, 862);
+        _requireSigned.AutoSize = true;
+        _requireSigned.Checked = _config.RequireSignedRequests;
+        _requireSigned.CheckedChanged += (_, _) =>
+        {
+            _config.RequireSignedRequests = _requireSigned.Checked;
+            _config.Save();
+            AuditLog.Write($"SECURITY require-signed {(_requireSigned.Checked ? "on" : "off")}");
+        };
+        _sensitiveGate.Text = "Sensitive-action gate (buy/send/delete/install)";
+        _sensitiveGate.Location = new Point(230, 862);
+        _sensitiveGate.AutoSize = true;
+        _sensitiveGate.Checked = _config.SensitiveGateEnabled;
+        _sensitiveGate.CheckedChanged += (_, _) =>
+        {
+            _config.SensitiveGateEnabled = _sensitiveGate.Checked;
+            _config.Save();
+        };
+        _proximityGate.Text = "Home-network proximity gate";
+        _proximityGate.Location = new Point(560, 862);
+        _proximityGate.AutoSize = true;
+        _proximityGate.Checked = _config.ProximityGateEnabled;
+        _proximityGate.CheckedChanged += (_, _) =>
+        {
+            _config.ProximityGateEnabled = _proximityGate.Checked;
+            _config.Save();
+            if (_proximityGate.Checked) HomeNetwork.LearnIfNeeded(_config);
+        };
+        var blockedLabel = MakeLabel(
+            "Blocked processes / titles (comma lists; banking/password defaults always on):", 140, 892);
+        _blockedProcessesBox.Location = new Point(26, 918);
+        _blockedProcessesBox.Width = 340;
+        _blockedProcessesBox.Text = string.Join(", ", _config.BlockedProcesses);
+        _blockedProcessesBox.PlaceholderText = "extra blocked processes";
+        _blockedTitlesBox.Location = new Point(380, 918);
+        _blockedTitlesBox.Width = 340;
+        _blockedTitlesBox.Text = string.Join(", ", _config.BlockedTitles);
+        _blockedTitlesBox.PlaceholderText = "extra blocked / private titles";
+        var saveBlockedButton = MakeButton("Save blocklists", 26, 948, 160);
+        saveBlockedButton.Click += (_, _) =>
+        {
+            _config.BlockedProcesses = SplitList(_blockedProcessesBox.Text);
+            _config.BlockedTitles = SplitList(_blockedTitlesBox.Text);
+            _config.Save();
+            AuditLog.Write("SECURITY blocklists updated");
+        };
+        _updateUrlBox.Location = new Point(200, 952);
+        _updateUrlBox.Width = 340;
+        _updateUrlBox.Text = _config.UpdateManifestUrl;
+        _updateUrlBox.PlaceholderText = "https update manifest URL (optional)";
+        var saveUpdateButton = MakeButton("Save update URL", 554, 948, 170);
+        saveUpdateButton.Click += (_, _) =>
+        {
+            _config.UpdateManifestUrl = _updateUrlBox.Text.Trim();
+            _config.Save();
+        };
+        _fingerprintLabel.Location = new Point(26, 990);
+        _fingerprintLabel.AutoSize = true;
+        _fingerprintLabel.Text =
+            $"Device key fingerprint: {DeviceKeys.Fingerprint(DeviceKeys.DevicePublicKeyBase64)}   " +
+            $"Muse key: {DeviceKeys.Fingerprint(_config.MusePublicKey) ?? "(none registered)"}";
+
+        SecurityService.ConfirmLocally = prompt =>
+        {
+            bool approved = false;
+            using var done = new ManualResetEventSlim(false);
+            BeginInvoke(() =>
+            {
+                using var dialog = new Form
+                {
+                    Text = "MuseLink sensitive action",
+                    Width = 460, Height = 220,
+                    StartPosition = FormStartPosition.CenterScreen,
+                    TopMost = true
+                };
+                var label = new Label
+                {
+                    Text = prompt + "\n\nNo answer in 30 seconds = denied.",
+                    Location = new Point(16, 16), Size = new Size(420, 100)
+                };
+                var yes = new Button { Text = "Allow once", Location = new Point(220, 140), Width = 100 };
+                var no = new Button { Text = "Deny", Location = new Point(330, 140), Width = 80 };
+                yes.Click += (_, _) => { approved = true; dialog.Close(); };
+                no.Click += (_, _) => dialog.Close();
+                using var timer = new System.Windows.Forms.Timer { Interval = 30000 };
+                timer.Tick += (_, _) => dialog.Close();
+                timer.Start();
+                dialog.Controls.AddRange(new Control[] { label, yes, no });
+                dialog.ShowDialog(this);
+                done.Set();
+            });
+            done.Wait(TimeSpan.FromSeconds(35));
+            return approved;
         };
 
         Controls.AddRange(new Control[]
         {
             title, subtitle, _statusLabel, _grantScreenInput, _grantBuild, _grantDownload, _grantRun, _grantWorker, _trustedMode,
             allowButton, allowUntimedButton, stopButton, aboutButton,
-            _grantFiles, _grantClipboard, _grantExec, _grantShell, _grantEyes,
+            _grantFiles, _grantClipboard, _grantExec, _grantShell, _grantEyes, _grantUi, _grantEvents, _grantVault,
             rootsLabel, _rootsBox, addRootButton, removeRootButton,
             bindLabel, _bindBox, portLabel, _portBox, restartButton, _warningLabel,
             tokenLabel, _tokenBox, _showToken, copyButton, rotateButton, _rotateOnStartup,
-            logButton, relayLabel, _relayBox, _tunnelEnabled, safety, credit
+            logButton, relayLabel, _relayBox, _tunnelEnabled, safety, credit,
+            _activeLabel, pauseButton, _requireSigned, _sensitiveGate, _proximityGate,
+            blockedLabel, _blockedProcessesBox, _blockedTitlesBox,
+            saveBlockedButton, _updateUrlBox, saveUpdateButton, _fingerprintLabel
         });
 
         var menu = new ContextMenuStrip();
@@ -1672,6 +2248,11 @@ internal sealed class MainForm : Form
         menu.Items.Add("Allow selected grants for 30 minutes", null, (_, _) => AllowControl(untimed: false));
         menu.Items.Add("Allow selected grants until I stop it", null, (_, _) => AllowControl(untimed: true));
         menu.Items.Add("Stop all now", null, (_, _) => StopControl("tray-menu"));
+        menu.Items.Add("Pause / resume Muse", null, (_, _) =>
+        {
+            _session.SetPaused(!_session.Paused, "tray-menu");
+            RefreshStatus();
+        });
         _trustedMenuItem = new ToolStripMenuItem("Trust your Muse while token is active")
         {
             CheckOnClick = true,
@@ -1719,6 +2300,10 @@ internal sealed class MainForm : Form
         };
     }
 
+    private static List<string> SplitList(string text) =>
+        (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => x.Trim()).Where(x => x.Length > 0).Take(100).ToList();
+
     private static Button MakeButton(string text, int x, int y, int width) => new()
     {
         Text = text,
@@ -1757,7 +2342,8 @@ internal sealed class MainForm : Form
         if (!_grantScreenInput.Checked && !_grantBuild.Checked &&
             !_grantDownload.Checked && !_grantRun.Checked && !_grantWorker.Checked &&
             !_grantFiles.Checked && !_grantClipboard.Checked &&
-            !_grantExec.Checked && !_grantShell.Checked && !_grantEyes.Checked)
+            !_grantExec.Checked && !_grantShell.Checked && !_grantEyes.Checked &&
+            !_grantUi.Checked && !_grantEvents.Checked && !_grantVault.Checked)
         {
             MessageBox.Show("Tick at least one grant first, or enable trusted mode.",
                 Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -1769,7 +2355,8 @@ internal sealed class MainForm : Form
                 _grantScreenInput.Checked, _grantBuild.Checked,
                 _grantDownload.Checked, _grantRun.Checked, _grantWorker.Checked,
                 _grantFiles.Checked, _grantClipboard.Checked,
-                _grantExec.Checked, _grantShell.Checked, _grantEyes.Checked);
+                _grantExec.Checked, _grantShell.Checked, _grantEyes.Checked,
+                _grantUi.Checked, _grantEvents.Checked, _grantVault.Checked);
         }
         else
         {
@@ -1777,7 +2364,8 @@ internal sealed class MainForm : Form
                 _grantScreenInput.Checked, _grantBuild.Checked,
                 _grantDownload.Checked, _grantRun.Checked, _grantWorker.Checked,
                 _grantFiles.Checked, _grantClipboard.Checked,
-                _grantExec.Checked, _grantShell.Checked, _grantEyes.Checked);
+                _grantExec.Checked, _grantShell.Checked, _grantEyes.Checked,
+                _grantUi.Checked, _grantEvents.Checked, _grantVault.Checked);
         }
         RefreshStatus();
         _tray.ShowBalloonTip(3000, Program.AppName,
@@ -1791,7 +2379,7 @@ internal sealed class MainForm : Form
     {
         _rootsBox.Items.Clear();
         foreach (var root in _config.ApprovedRoots)
-            _rootsBox.Items.Add($"{root.Id}  —  {root.Path}");
+            _rootsBox.Items.Add($"{root.Id}  —  {root.Path}{(root.ReadOnly ? "  [read-only]" : "")}");
         if (_rootsBox.Items.Count == 0)
             _rootsBox.Items.Add("(none approved)");
     }
@@ -1887,7 +2475,7 @@ internal sealed class MainForm : Form
     {
         MessageBox.Show(
             Program.CreditLine + "\n\n" +
-            "0.6.1 (MuseLink link/key icon, chosen by Ivan; 0.6.0 eyeballs: window list, foreground window, and screen-change hash behind their own grant; " +
+            "0.7.0 (wishlist: UI automation tree with password fields skipped, cropped window screenshots with delta hash, file search + patch/undo, batch commands + persistent shell, event feed, DPAPI memory-vault replica + file index — each its own grant; 0.6.1 icon, chosen by Ivan; 0.6.0 eyeballs: window list, foreground window, and screen-change hash behind their own grant; " +
             "0.5.1 renamed Janus to MuseLink; 0.5.0 added direct file, clipboard, and command powers in approved folders, each its own grant. " +
             "All grants are off by default, require local approval for 30 minutes " +
             "or until stopped, and reset when MuseLink restarts. " +
@@ -1958,6 +2546,17 @@ internal sealed class MainForm : Form
         }
     }
 
+    // NotifyIcon.Text throws ArgumentException at >=128 chars; with all
+    // 0.7.0 grants live the tooltip exceeds that. Always truncate.
+    private void SetTrayText(string text)
+    {
+        const int MaxTrayText = 127;
+        if (string.IsNullOrEmpty(text)) text = Program.AppName;
+        if (text.Length > MaxTrayText)
+            text = text[..(MaxTrayText - 1)].TrimEnd() + "…";
+        if (_tray.Text != text) _tray.Text = text;
+    }
+
     private void RefreshStatus()
     {
         bool active = _session.AnyActive;
@@ -1980,6 +2579,9 @@ internal sealed class MainForm : Form
         if (_session.ExecAllowed) grants.Add("commands");
         if (_session.ShellAllowed) grants.Add("shell");
         if (_session.EyesAllowed) grants.Add("eyeballs");
+        if (_session.UiAllowed) grants.Add("UI automation");
+        if (_session.EventsAllowed) grants.Add("events");
+        if (_session.VaultAllowed) grants.Add("vault");
         string sessionText = !active
             ? "ALL GRANTS OFF"
             : _session.TrustedMode
@@ -1990,11 +2592,17 @@ internal sealed class MainForm : Form
         string serverText = _server.IsRunning
             ? $"Server: http://{_config.BindAddress}:{_config.Port}"
             : "Server: stopped";
+        bool museActive = DateTimeOffset.Now - ControlServer.LastRequestAt <
+            TimeSpan.FromSeconds(10);
+        _activeLabel.Text = _session.Paused ? "⏸ Muse paused"
+            : museActive ? "● Muse active" : "○ Muse idle";
+        _activeLabel.ForeColor = _session.Paused ? Color.DarkOrange
+            : museActive ? Color.DarkRed : Color.DimGray;
         _statusLabel.Text = $"{sessionText}\n{serverText}";
         _statusLabel.ForeColor = active ? Color.DarkRed : Color.DarkGreen;
-        _tray.Text = active
+        SetTrayText(active
             ? $"MuseLink — ALLOWED{(_session.Untimed ? " (untimed)" : "")}: {string.Join(", ", grants)}"
-            : "MuseLink — all grants OFF";
+            : "MuseLink — all grants OFF");
 
         _warningLabel.Text = IPAddress.TryParse(_config.BindAddress, out var address) &&
                              !IPAddress.IsLoopback(address)

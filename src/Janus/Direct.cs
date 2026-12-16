@@ -17,6 +17,11 @@ internal sealed class ApprovedRoot
 {
     public string Id { get; set; } = "";
     public string Path { get; set; } = "";
+    // Per-folder grant (0.7.0): "readwrite" (default) or "readonly"
+    // (blocks file write/patch and exec/shell working directory).
+    public string Access { get; set; } = "readwrite";
+    public bool ReadOnly =>
+        string.Equals(Access, "readonly", StringComparison.OrdinalIgnoreCase);
 }
 
 internal static class DirectPaths
@@ -56,7 +61,7 @@ internal static class FileService
     public static object Roots(AppConfig config) => new
     {
         ok = true,
-        roots = config.ApprovedRoots.Select(r => new { id = r.Id, path = r.Path }).ToArray()
+        roots = config.ApprovedRoots.Select(r => new { id = r.Id, path = r.Path, access = r.Access }).ToArray()
     };
 
     public static object List(AppConfig config, string rootId, string relative)
@@ -97,6 +102,8 @@ internal static class FileService
     {
         var root = DirectPaths.FindRoot(config, rootId)
             ?? throw new ArgumentException("unknown root id; approve a folder in MuseLink first");
+        if (root.ReadOnly)
+            throw new UnauthorizedAccessException("approved root is read-only");
         if (string.IsNullOrWhiteSpace(relative))
             throw new ArgumentException("path is required");
         if (body.Length > MaxFileBytes)
@@ -212,6 +219,8 @@ internal sealed class ExecService
 
         var approvedRoot = DirectPaths.FindRoot(config, OptionalString(root, "root"))
             ?? throw new ArgumentException("unknown root id; approve a folder in MuseLink first");
+        if (approvedRoot.ReadOnly)
+            throw new UnauthorizedAccessException("approved root is read-only; commands blocked");
         string workingDirectory = DirectPaths.Resolve(
             approvedRoot, OptionalString(root, "workingDirectory") ?? "");
         if (!Directory.Exists(workingDirectory))

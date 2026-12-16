@@ -43,7 +43,7 @@ app.MapGet("/health", () => Results.Json(new
 {
     ok = true,
     service = "MuseLinkRelay",
-    version = "0.6.1",
+    version = "0.7.0",
     devicesOnline = tunnels.Count
 }));
 

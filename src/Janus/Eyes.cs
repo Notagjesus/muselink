@@ -20,11 +20,14 @@ namespace Janus;
 //   screenshot is only taken when something actually changed.
 // - Audit records counts and the changed flag only — never titles,
 //   process names, or hashes.
-// - UI Automation tree (/ui/tree) is deliberately NOT in 0.6.0: it
-//   needs its own design pass (password-field exclusion, node caps,
-//   per-app behaviour) before it ships. See ROADMAP.
+// - UI Automation tree shipped in 0.7.0 as its own grant (UiService
+//   in Wishlist.cs), password fields skipped entirely.
+// - 0.7.0 performance: window list cached 500 ms, invalidated when
+//   the foreground window changes; response carries cached/ageMs.
 internal static class EyesService
 {
+    internal static AppConfig Config;
+
     private const int MaxWindows = 200;
     private const int MaxTitleChars = 512;
     private const int HashWidth = 64;
@@ -35,6 +38,10 @@ internal static class EyesService
     private static string _lastHash;
     private static DateTimeOffset _lastCapturedAt = DateTimeOffset.MinValue;
     private static DateTimeOffset _lastChangedAt = DateTimeOffset.MinValue;
+    private static List<WindowInfo> _cachedWindows;
+    private static DateTimeOffset _cachedAt = DateTimeOffset.MinValue;
+    private static IntPtr _cachedForeground;
+    private static readonly TimeSpan WindowCacheTtl = TimeSpan.FromMilliseconds(500);
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -85,10 +92,10 @@ internal static class EyesService
         public int Bottom;
     }
 
-    private sealed record WindowInfo(
+    internal sealed record WindowInfo(
         string Title, string Process, int Pid, string ClassName,
         int X, int Y, int Width, int Height,
-        bool Minimized, bool Maximized, bool Foreground);
+        bool Minimized, bool Maximized, bool Foreground, IntPtr Hwnd = default);
 
     private static bool IsCloaked(IntPtr hWnd)
     {
@@ -139,7 +146,8 @@ internal static class EyesService
             Height: Math.Max(0, rect.Bottom - rect.Top),
             Minimized: IsIconic(hWnd),
             Maximized: IsZoomed(hWnd),
-            Foreground: hWnd == foreground);
+            Foreground: hWnd == foreground,
+            Hwnd: hWnd);
     }
 
     private static object ToDto(WindowInfo w)
@@ -155,7 +163,7 @@ internal static class EyesService
             : 0;
         return new
         {
-            title = w.Title,
+            title = Config == null ? w.Title : SecurityService.RedactTitle(Config, w.Process, w.Title),
             process = w.Process,
             pid = w.Pid,
             className = w.ClassName,
@@ -167,32 +175,64 @@ internal static class EyesService
         };
     }
 
+    internal static List<WindowInfo> Snapshot(out bool cached, out long ageMs)
+    {
+        lock (Gate)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            var now = DateTimeOffset.Now;
+            ageMs = _cachedWindows == null ? 0 : (long)(now - _cachedAt).TotalMilliseconds;
+            if (_cachedWindows != null && now - _cachedAt < WindowCacheTtl &&
+                foreground == _cachedForeground)
+            {
+                cached = true;
+                return _cachedWindows;
+            }
+            cached = false;
+            ageMs = 0;
+            var windows = new List<WindowInfo>();
+            EnumWindows((hWnd, _) =>
+            {
+                if (windows.Count >= MaxWindows) return false;
+                if (!IsWindowVisible(hWnd) || IsCloaked(hWnd)) return true;
+                var info = Describe(hWnd, foreground);
+                if (info.Title.Length == 0 && !info.Foreground) return true;
+                windows.Add(info);
+                return true;
+            }, IntPtr.Zero);
+            _cachedWindows = windows
+                .OrderByDescending(w => w.Foreground)
+                .ThenBy(w => w.Title, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            _cachedAt = now;
+            _cachedForeground = foreground;
+            return _cachedWindows;
+        }
+    }
+
+    // Find a window by pid and/or title substring; foreground if neither.
+    internal static WindowInfo Find(int? pid, string title)
+    {
+        var windows = Snapshot(out _, out _);
+        if (pid == null && string.IsNullOrWhiteSpace(title))
+            return windows.FirstOrDefault(w => w.Foreground) ?? windows.FirstOrDefault();
+        return windows.FirstOrDefault(w =>
+            (pid == null || w.Pid == pid.Value) &&
+            (string.IsNullOrWhiteSpace(title) ||
+             w.Title.Contains(title, StringComparison.OrdinalIgnoreCase)));
+    }
+
     public static object Windows()
     {
-        IntPtr foreground = GetForegroundWindow();
-        var windows = new List<WindowInfo>();
-        EnumWindows((hWnd, _) =>
-        {
-            if (windows.Count >= MaxWindows) return false;
-            if (!IsWindowVisible(hWnd) || IsCloaked(hWnd)) return true;
-            var info = Describe(hWnd, foreground);
-            // Untitled top-level windows are almost always helper/
-            // shell surfaces; keep the foreground one regardless.
-            if (info.Title.Length == 0 && !info.Foreground) return true;
-            windows.Add(info);
-            return true;
-        }, IntPtr.Zero);
-
-        var ordered = windows
-            .OrderByDescending(w => w.Foreground)
-            .ThenBy(w => w.Title, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        AuditLog.Write($"EYES windows count={ordered.Count}");
+        var ordered = Snapshot(out bool cached, out long ageMs);
+        AuditLog.Write($"EYES windows count={ordered.Count} cached={cached}");
         return new
         {
             ok = true,
             count = ordered.Count,
             capped = ordered.Count >= MaxWindows,
+            cached,
+            ageMs,
             windows = ordered.Select(ToDto).ToArray()
         };
     }
