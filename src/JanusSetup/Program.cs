@@ -146,7 +146,7 @@ internal static class Program
     }
 
     // 0.5.1 rename: remove pre-rename Janus shortcuts/registry entry
-    // so friends/Sean don't end up with two launchers. User data in
+    // so friends/Ivan don't end up with two launchers. User data in
     // %APPDATA%\Janus is NOT touched here; MuseLink migrates it.
     private static void RemoveLegacyJanusShortcuts()
     {

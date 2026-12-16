@@ -45,9 +45,9 @@ internal sealed class AppConfig
     // Stored only as Windows DPAPI-protected bytes for the current user.
     public string TokenProtected { get; set; } = "";
     // Default ON: a fresh token every launch, so a leaked token dies with
-    // the session. Sean can untick it in the UI if re-pairing annoys.
+    // the session. Ivan can untick it in the UI if re-pairing annoys.
     public bool RotateTokenOnStartup { get; set; } = true;
-    // Trusted mode (Phase 1.6): default OFF. When Sean turns it on, all
+    // Trusted mode (Phase 1.6): default OFF. When Ivan turns it on, all
     // grants stay live while the paired token is active, across restarts.
     // Any token rotation turns it off until re-enabled after re-pairing.
     public bool TrustedMode { get; set; } = false;
@@ -1869,7 +1869,7 @@ internal sealed class MainForm : Form
         RefreshStatus();
     }
 
-    // MuseLink icon (0.6.1, Sean's pick #2: interlocking link/key),
+    // MuseLink icon (0.6.1, Ivan's pick #2: interlocking link/key),
     // embedded from assets/muselink.ico; also the exe ApplicationIcon.
     private static Icon LoadAppIcon()
     {
@@ -1887,7 +1887,7 @@ internal sealed class MainForm : Form
     {
         MessageBox.Show(
             Program.CreditLine + "\n\n" +
-            "0.6.1 (MuseLink link/key icon, chosen by Sean; 0.6.0 eyeballs: window list, foreground window, and screen-change hash behind their own grant; " +
+            "0.6.1 (MuseLink link/key icon, chosen by Ivan; 0.6.0 eyeballs: window list, foreground window, and screen-change hash behind their own grant; " +
             "0.5.1 renamed Janus to MuseLink; 0.5.0 added direct file, clipboard, and command powers in approved folders, each its own grant. " +
             "All grants are off by default, require local approval for 30 minutes " +
             "or until stopped, and reset when MuseLink restarts. " +

@@ -44,7 +44,7 @@ Unofficial prototype; not endorsed by Meta, Facebook, Muse, or Google.
 ## What Janus can still be
 
 The broad idea is not unique in December 2026. Janus's opportunity is the
-combination, Windows-first, for Sean's Muse:
+combination, Windows-first, for Ivan's Muse:
 
 1. Equal-partner approvals: scoped, expiring, visible, revocable, audited.
 2. Daedalus as primary: personal memory/relationship/judgment, with worker
@@ -52,7 +52,7 @@ combination, Windows-first, for Sean's Muse:
    until about 2027-01-04, then free/local fallback).
 3. Creator-workstation adapters: Visual Studio/.NET, Godot, Unity, Blender
    headless builds and renders in a sandbox, not just GUI clicking.
-4. Memory assistance from Sean's PC: encrypted replica/cache/index/backup,
+4. Memory assistance from Ivan's PC: encrypted replica/cache/index/backup,
    while authoritative memory stays with his Muse.
 5. A credible path to official Muse pairing on Windows, with Ivan Shaw
    credited if adopted; no payment requested.

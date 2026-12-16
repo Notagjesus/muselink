@@ -114,7 +114,7 @@ Roadmap goal, not a claim of parity today.
 
 ## Entitlement-aware worker routing
 
-Sean reported on 2026-12-14 that he has a paid Google AI subscription for
+Ivan reported on 2026-12-14 that he has a paid Google AI subscription for
 one month (exact tier/end date to confirm) and otherwise usually relies on
 free tiers. Janus/Daedalus should therefore keep a worker registry recording,
 for each authorized provider: plan/tier, expiry date, models, quotas/credits,
@@ -130,9 +130,9 @@ allowed interfaces (app, web UI, CLI, API), privacy terms, and cost.
   durable artifacts so the value survives expiry.
 - After expiry, fall back to free tiers and local models without breaking
   workflows: smaller models for routine work, local tools for deterministic
-  work, and paid/frontier calls only when Sean approves the cost.
+  work, and paid/frontier calls only when Ivan approves the cost.
 - Free tiers often have stricter quotas and may use prompts/responses to
   improve the provider's products. Never send sensitive or personal data to a
-  free worker unless Sean explicitly approves that provider and task.
+  free worker unless Ivan explicitly approves that provider and task.
 - No account farming, quota circumvention, or token burning. Workers are used
   legitimately within each provider's terms, with budgets and audit logs.

@@ -21,7 +21,7 @@ WHAT YOU NEED
 SETUP, STEP BY STEP
 1. Install MuseLink: run MuseLink-Setup.exe. It is unsigned, so
    Windows SmartScreen may warn — only continue if you got it from
-   Ivan/Sean through a channel you trust and the SHA-256 matches.
+   Ivan through a channel you trust and the SHA-256 matches.
    MuseLink opens with all control OFF.
 2. Install Tailscale from https://tailscale.com/download and sign
    in. Then approve/connect your Muse to your tailnet when your

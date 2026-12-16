@@ -3,7 +3,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
 
-// Optional Ollama offer (0.6.0, Sean's direction for friends).
+// Optional Ollama offer (0.6.0, Ivan's direction for friends).
 // Strictly opt-in: nothing bundled, checkboxes start unchecked,
 // download only from official ollama.com over HTTPS with redirect
 // host allowlist, Authenticode signer must name Ollama Inc. and
@@ -11,7 +11,7 @@ using System.Security.Cryptography.X509Certificates;
 // model pull is separate opt-in in a visible console. Declining is
 // fine: worker grant reports Ollama unavailable.
 //
-// VRAM tiers (Sean: never offer a model they can't use):
+// VRAM tiers (Ivan: never offer a model they can't use):
 //   >= ~8 GB VRAM : qwen2.5-coder:7b (~4.7 GB, Apache-2.0) — fits
 //                   with context headroom on an 8 GB card.
 //   4-8 GB VRAM   : qwen2.5-coder:3b (~1.9 GB, Qwen Research

@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Janus;
 
 // Local-worker plugin slot (0.4.1): Daedalus can ask a small model running
-// in Ollama on Sean's own PC to do bounded grunt work (drafts, summaries,
+// in Ollama on Ivan's own PC to do bounded grunt work (drafts, summaries,
 // code checks) at zero token cost. Optional module with its own grant;
 // the doorway stays lean. MuseLink proxies to a fixed loopback address only —
 // the caller never supplies a URL — and only allowlisted models that fit
@@ -21,7 +21,7 @@ internal sealed class OllamaWorker
     private static readonly TimeSpan GenerateTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan TagsTimeout = TimeSpan.FromSeconds(5);
 
-    // Models verified to fit Sean's RTX 2060 Super (8 GB) fully on GPU.
+    // Models verified to fit Ivan's RTX 2060 Super (8 GB) fully on GPU.
     // qwen2.5-coder:14b (9 GB) is deliberately excluded: it spills to CPU.
     public static readonly string[] AllowedModels =
     {

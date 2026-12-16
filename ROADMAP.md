@@ -74,7 +74,7 @@ the answer should be "nothing." That is the roadmap goal, not a claim of
 parity today.
 
 ## Update 2026-12-14: our own tunnel, no Tailscale (0.4.0)
-Sean's direction: remove Tailscale so Janus is a true all-in-one
+Ivan's direction: remove Tailscale so Janus is a true all-in-one
 package. Built: Janus dial-out tunnel client (src/Janus/Tunnel.cs,
 default off), JanusRelay server (src/JanusRelay, token-hash auth,
 dumb pipe), TUNNEL.md design, NSIS all-in-one installer
@@ -84,7 +84,7 @@ end-to-end with a raw WebSocket client; Janus client compile-verified
 hosting (Meta ideally), end-to-end encryption, Meta sign-in pairing.
 
 ## Update 2026-12-14: local-worker plugin slot — Ollama (0.4.1)
-Sean approved wiring qwen2.5-coder:7b as Daedalus's local worker after
+Ivan approved wiring qwen2.5-coder:7b as Daedalus's local worker after
 live checks on his PC (Ollama 0.40.21, 7B 100% GPU ~64 tok/s on RTX
 2060 Super 8 GB, driver 617.42; the 14B at 9 GB spills to CPU and is
 excluded). Built: own grant tier (default off, trusted-mode live,
@@ -92,10 +92,10 @@ Stop/kill/rotation cancels in-flight), POST /worker/ollama and
 GET /worker/ollama/models proxying to fixed loopback 127.0.0.1:11434,
 8 GB-class model allowlist, prompt/system/response caps, 5-minute
 timeout, audit of model+chars only. Doorway stays lean: worker is an
-optional module. Compile-verified; live test on Sean's install.
+optional module. Compile-verified; live test on Ivan's install.
 
 ## Update 2026-12-15: direct powers (0.5.0)
-Sean approved file-write/clipboard/command-run grants so Daedalus does
+Ivan approved file-write/clipboard/command-run grants so Daedalus does
 not have to type on screen. Built: files/clipboard/commands/shell as
 separate grant tiers (default off, trusted-mode live, Stop/kill/
 rotation clears and kills running commands); approved-root folders
@@ -104,10 +104,10 @@ configured in UI (none by default, traversal rejected); GET/PUT
 GET/POST /clipboard (262k chars); POST /exec structured program+args
 in approved-root working directory (timeout/output caps, tree kill),
 shell only with its own grant. Audit: path+bytes, lengths,
-program+exit code only. Compile-verified; live test on Sean's install.
+program+exit code only. Compile-verified; live test on Ivan's install.
 
 ## Update 2026-12-15: MuseLink rename + friend setup (0.5.1)
-Sean approved giving the app to friends and renaming the product
+Ivan approved giving the app to friends and renaming the product
 Janus -> MuseLink everywhere user-facing (Project Janus stays the
 project/source name). Built: window/tray/installer
 (MuseLink-Setup.exe)/zip/service-name/docs/credits renamed;
@@ -123,7 +123,7 @@ grants/trusted, kill switch). The optional own-relay tunnel remains
 for a future hosted relay. Compile-verified; live test on install.
 
 ## Update 2026-12-15: eyeballs (0.6.0)
-Sean approved giving Daedalus structured live state instead of
+Ivan approved giving Daedalus structured live state instead of
 screenshot-only vision. Built: own grant tier (default off,
 trusted-mode live, Stop/kill/rotation clears); GET /windows
 (EnumWindows top-level list — title, process, pid, class, bounds,
@@ -138,9 +138,9 @@ counts + changed flag only, never titles/process names/hashes.
 Next, deliberately not in 0.6.0: UI Automation tree
 (GET /ui/tree?window=...) with depth/node caps, names/control
 types/bounds only, password fields skipped — needs its own design
-pass. Compile-verified; live test on Sean's install.
+pass. Compile-verified; live test on Ivan's install.
 
-Ollama for friends (also 0.6.0, Sean): installer detects Ollama;
+Ollama for friends (also 0.6.0, Ivan): installer detects Ollama;
 if missing, unchecked opt-in boxes to download the official
 OllamaSetup.exe from ollama.com (~2 GB, HTTPS + redirect host
 allowlist, WinVerifyTrust + signer must name Ollama Inc., run
@@ -153,10 +153,10 @@ no model offered. Smaller override only, never larger than fits.
 Declined = worker reports unavailable. Ollama itself is MIT.
 
 ## Update 2026-12-15: icon (0.6.1)
-Sean chose icon #2: interlocking circuit link + key (teal/gold on
+Ivan chose icon #2: interlocking circuit link + key (teal/gold on
 dark navy). assets/muselink.ico (16/24/32/48/64/128/256) +
 assets/muselink.png (512). Embedded as exe ApplicationIcon (app +
 setup), tray/form icon from embedded resource, installer/shortcut/
 DisplayIcon wired (NSIS MUI_ICON + shortcut icon; setup exe
 IconLocation + registry DisplayIcon). README header shows the PNG.
-Compile-verified; live look on Sean's install.
+Compile-verified; live look on Ivan's install.

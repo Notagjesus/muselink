@@ -60,7 +60,7 @@ Your Muse --HTTPS--> MuseLink Relay --WSS (MuseLink dialed out)--> MuseLink on P
 ## Hosting reality
 
 Muse cannot host a public relay from its VM — there is no public
-inbound endpoint to give Sean. Options, in order of preference:
+inbound endpoint to give Ivan. Options, in order of preference:
 1. **Meta hosts it** as part of official MuseLink pairing (sign in with
    Meta account, approve device, done — identity solved by Meta).
 2. **User hosts it** on any small VPS / home server with a domain and

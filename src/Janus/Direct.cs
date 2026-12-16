@@ -8,7 +8,7 @@ namespace Janus;
 // command execution, so Daedalus does not have to type on screen.
 // Each power is its own grant tier (default off, live in trusted mode,
 // cleared by Stop/kill switch/token rotation). Files and command
-// working directories are scoped to root folders Sean approves locally
+// working directories are scoped to root folders Ivan approves locally
 // in the UI; there are no approved roots by default. Audit records
 // root id + relative path + byte counts, clipboard lengths, and
 // program + exit code only — never file contents, clipboard text,
