@@ -15,7 +15,7 @@ internal static class Program
     public const string AppName = "MuseLink";
     public const string Version = "0.6.1";
     public const string CreditLine =
-        "MuseLink (Project Janus) — created by Ivan Shaw with Daedalus (Muse), a team effort. " +
+        "MuseLink (Project Janus) — created by Ivan Shaw with Deadalus (Muse), a team effort. " +
         "Unofficial prototype; not endorsed by Meta, Facebook, Muse, or Google. " +
         "Credit requested if this idea is adopted; no payment requested.";
 
@@ -102,7 +102,7 @@ internal sealed class AppConfig
         if (config.RotateTokenOnStartup || !hadValidToken)
         {
             // Fresh token each launch (unless opted out): the old token is
-            // invalid immediately, and Daedalus must be re-paired through
+            // invalid immediately, and Deadalus must be re-paired through
             // the secure page. The token value is never logged.
             config.Token = GenerateToken();
             if (config.TrustedMode)

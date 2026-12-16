@@ -1,6 +1,6 @@
 # Janus — v2 Adaptation Design
 
-Created by Ivan Shaw with Daedalus (Muse), a team effort, 2026-12-14.
+Created by Ivan Shaw with Deadalus (Muse), a team effort, 2026-12-14.
 Unofficial prototype; not endorsed by Meta, Facebook, Muse, or Google.
 Credit requested if this idea is adopted; no payment requested.
 
@@ -116,13 +116,13 @@ Roadmap goal, not a claim of parity today.
 
 Ivan reported on 2026-12-14 that he has a paid Google AI subscription for
 one month (exact tier/end date to confirm) and otherwise usually relies on
-free tiers. Janus/Daedalus should therefore keep a worker registry recording,
+free tiers. Janus/Deadalus should therefore keep a worker registry recording,
 for each authorized provider: plan/tier, expiry date, models, quotas/credits,
 allowed interfaces (app, web UI, CLI, API), privacy terms, and cost.
 
 - A consumer subscription (for example Google AI Plus/Pro/Ultra) mainly
   raises limits inside that provider's own apps and tools. It does not
-  automatically grant Daedalus API access; API keys, quotas, and billing are
+  automatically grant Deadalus API access; API keys, quotas, and billing are
   separate and must be authorized explicitly through secure credential storage.
 - While a paid month is active, route high-value work to it first: deep
   research, hard coding/review, large-context analysis, image/video/music

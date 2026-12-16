@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Janus;
 
-// Local-worker plugin slot (0.4.1): Daedalus can ask a small model running
+// Local-worker plugin slot (0.4.1): Deadalus can ask a small model running
 // in Ollama on Ivan's own PC to do bounded grunt work (drafts, summaries,
 // code checks) at zero token cost. Optional module with its own grant;
 // the doorway stays lean. MuseLink proxies to a fixed loopback address only —

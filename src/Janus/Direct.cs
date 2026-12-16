@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Janus;
 
 // Direct powers (0.5.0): file read/write, clipboard, and structured
-// command execution, so Daedalus does not have to type on screen.
+// command execution, so Deadalus does not have to type on screen.
 // Each power is its own grant tier (default off, live in trusted mode,
 // cleared by Stop/kill switch/token rotation). Files and command
 // working directories are scoped to root folders Ivan approves locally

@@ -1,5 +1,5 @@
 MuseLink (Project Janus) — first run / friend setup
-MuseLink (Project Janus) — created by Ivan Shaw with Daedalus (Muse),
+MuseLink (Project Janus) — created by Ivan Shaw with Deadalus (Muse),
 a team effort. Unofficial prototype; not endorsed by Meta, Facebook,
 Muse, or Google.
 
@@ -7,6 +7,17 @@ MuseLink is the doorway on your PC. It does not run the work itself —
 it allows YOUR Muse to run it on your computer, only while you
 allow it. You stay in control: grants are off by default, everything
 is audit-logged on your PC, and the kill switch stops it instantly.
+
+WHICH ONE DO YOU NEED?
+Meta's official Muse for Windows (Microsoft Store, released
+2026-12-15) is the safe doorway: native pairing, signed,
+auto-updating, approval-gated apps/files — but no shell or
+terminal. If that's enough, install that instead. MuseLink is
+the unofficial power-user/workshop layer for builders: shell/
+exec, build/test/render, local Ollama worker, UI automation,
+eyeballs/events, vault, signed/E2E/audit/proximity, trusted
+mode. It is unsigned and needs Tailscale separately (below).
+Full honesty on timing: while building MuseLink we were aware of Muse for Windows only in its planning stages. We did not know it would ship the same day MuseLink went public (both 2026-12-15), and we did not plan it that way. We claim no first-to-Windows-pairing — Meta's official app is the native pairing; MuseLink is the power-user layer.
 
 WHAT YOU NEED
 - A Windows PC and your own Muse.
@@ -19,7 +30,7 @@ WHAT YOU NEED
   the tested route.)
 
 SETUP, STEP BY STEP
-1. Install MuseLink: run MuseLink-Setup.exe. It is unsigned, so
+1. Install MuseLink: run MuseLink-Setup.exe (scripted upgrades may use MuseLink-Setup.exe /silent — no dialogs, no Ollama offer). It is unsigned, so
    Windows SmartScreen may warn — only continue if you got it from
    Ivan through a channel you trust and the SHA-256 matches.
    MuseLink opens with all control OFF.
@@ -43,7 +54,8 @@ SETUP, STEP BY STEP
 5. Choose what your Muse may do. Nothing works until you allow it:
    - Tick individual grants (screen+input, build/test/render,
      download, run built apps, local Ollama worker, files in folders
-     you approve, clipboard, commands, shell, eyeballs) and click "Allow
+     you approve, clipboard, commands, shell, eyeballs, UI
+     automation, event feed, memory vault+index) and click "Allow
      selected for 30 minutes" or "Allow selected until I stop it".
      Grants reset when MuseLink restarts.
    - Or tick "Trust your Muse while token is active" for
@@ -95,3 +107,94 @@ and only offers a model that fits with context headroom:
 You may choose a smaller model, never a larger one than fits.
 Skip both boxes and MuseLink works as normal; the worker grant
 simply reports Ollama unavailable until you install it yourself.
+
+WHAT'S NEW IN 0.7.0 (all off by default, like every grant)
+- UI automation: your Muse can read a window's controls (buttons,
+  fields, lists) as a structured tree and act on them (invoke, set
+  value, toggle, expand, collapse, select) instead of guessing from
+  screenshots. Password fields are skipped entirely. Tick
+  "UI automation" to allow it.
+- Window screenshots + delta screenshots: your Muse can capture one
+  window instead of the whole screen, and ask "only send it if it
+  changed since this hash" (unchanged = a tiny 304 reply, no image).
+  JPEG quality is adjustable to save bandwidth. Rides the eyeballs
+  grant.
+- File search + patch: search inside folders you approved, and make
+  small exact edits (find/replace or a diff) atomically, with a
+  backup kept in %APPDATA%\MuseLink\backups that can be undone.
+  Rides the files grant.
+- Batch commands + persistent shell: run a list of commands in one
+  go, or keep a shell session open so folder/environment persist
+  between commands. Sessions die on "Stop all now" / kill switch.
+- Event feed: your Muse can ask what changed (window opened/closed/
+  came to front, file changed in approved folders, job finished)
+  instead of polling screenshots. Files are only watched while the
+  "Event feed" grant is on.
+- Memory vault + index: a local store where your Muse can keep a
+  replica of its memory/notes on your PC, plus a fast index of file
+  names/sizes/dates in approved folders. Vault files are protected
+  with Windows DPAPI for your user account — that is NOT passphrase
+  or end-to-end encryption, and the vault should never be the only
+  copy of anything. Tick "Memory vault+index" to allow it.
+- The three new checkboxes (UI automation, Event feed, Memory
+  vault+index) are off by default, live in trusted mode, and cleared
+  by "Stop all now", Ctrl+Alt+Shift+Q, and token rotation, exactly
+  like the older grants. Tailscale is still required and still never
+  bundled; Ollama is still only an optional official download.
+
+SECURITY ADDITIONS IN 0.7.0
+- Sensitive-action gate (ON by default): anything that looks like
+  buying, sending, deleting, or installing — matching commands,
+  download/run jobs, or clicking a button named like Buy/Pay/Send/
+  Delete/Install/Checkout — pops a confirmation dialog on YOUR PC
+  first. No answer in 30 seconds means no. Trusted mode does not
+  skip this. You can turn the toggle off in MuseLink, but leave it
+  on unless you mean it.
+- Blocked apps: password managers (KeePass, 1Password, Bitwarden,
+  LastPass, Dashlane, NordPass) and banking-flavoured window titles
+  (bank, paypal, interac, scotiabank, rbc, bmo, cibc, tangerine,
+  password, ...) are blocked by default: no screenshots, UI tree,
+  clicks, typing, or launching them while blocked, and their titles
+  show as "[blocked]". Edit the comma lists in MuseLink to add your
+  own private apps/titles or remove defaults. Trusted mode does not
+  override the block list.
+- Read-only folders: each approved folder can be marked read-only
+  in MuseLink; then your Muse can look but not write, patch, or run
+  commands there.
+- Pause + activity: the window/tray shows "Muse active" with the
+  last request time, and a one-tap Pause/Resume. Pause suspends
+  grants; Resume restores them; "Stop all now" still clears all.
+- Signed requests (optional, OFF by default): your Muse can
+  generate its own signing key and register the public half; only
+  if you then tick "Require signed requests" must every request
+  carry a fresh signature (replays rejected). Leaving it off keeps
+  0.6.0 pairing working; the token is required either way. The PC's
+  own device-key fingerprint and your Muse's key fingerprint are
+  shown in MuseLink if you want to compare them.
+- Encrypted envelope (optional): your Muse can wrap calls so a
+  relay cannot see which endpoint or body was used, or the reply
+  body. The relay still sees that a call happened, its size/timing,
+  and the token header — it is not a replacement for pairing.
+- Home-network proximity gate (OFF by default): one toggle,
+  "Home-network proximity gate". When you first turn it on at home,
+  MuseLink learns your home network fingerprint (Wi-Fi SSID/BSSID
+  where available, plus gateway IP/MAC where available, hashed;
+  no raw SSID in status or the audit log). Status shows
+  proximityGate, proximityPaused, homeNetworkSeen, and
+  networkFingerprint (short hash). If the PC is later on a
+  different network or no network, trusted mode/grants pause (403)
+  until it is back on the home network; the check is cached for
+  30 seconds. Honest limit: this proves the PC is on the home
+  network, NOT that you or your phone are present; a wired
+  desktop PC sees the gateway only.
+- Updates: the package includes SHA256SUMS.txt to verify downloads.
+  If you set an update manifest URL in MuseLink, it can check for a
+  newer version and report it — it never installs anything itself.
+  The installer is still unsigned, so SmartScreen may warn; verify
+  the SHA-256 and only run copies from a channel you trust.
+- Audit log: new entries are hash-chained, so tampering with old
+  entries is detectable; your Muse can run an audit verify check.
+  Older pre-chain entries are skipped, not flagged.
+- Password fields are never returned in the UI tree. Tailscale is
+  still required and never bundled; Ollama is still only an
+  optional official download.

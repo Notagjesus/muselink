@@ -6,7 +6,7 @@ using Microsoft.Win32;
 // MuseLink (Project Janus) installer. Tailscale is NOT bundled:
 // friends install it separately (see FIRST-RUN.txt). Per-user install, Start Menu
 // and desktop shortcuts, uninstaller. Run with /uninstall to remove.
-// Created by Ivan Shaw with Daedalus (Muse), a team effort, 2026-12-14.
+// Created by Ivan Shaw with Deadalus (Muse), a team effort, 2026-12-14.
 internal static class Program
 {
     private static string InstallDir => Path.Combine(
@@ -33,7 +33,7 @@ internal static class Program
             "never bundled with MuseLink) so your Muse can reach this PC. " +
             "FIRST-RUN.txt walks through it step by step.\n\n" +
             "Installs per-user to:\n" + InstallDir + "\n\n" +
-            "Created by Ivan Shaw with Daedalus (Muse), a team effort. " +
+            "Created by Ivan Shaw with Deadalus (Muse), a team effort. " +
             "Unofficial prototype; not endorsed by Meta, Facebook, Muse, or Google.",
             "MuseLink Setup", MessageBoxButtons.OKCancel, MessageBoxIcon.Information);
         if (answer != DialogResult.OK) return;
@@ -110,7 +110,7 @@ internal static class Program
         key.SetValue("UninstallString", $"\"{uninstaller}\" /uninstall");
         key.SetValue("DisplayVersion", "0.6.1");
         key.SetValue("DisplayIcon", museLinkExe + ",0");
-        key.SetValue("Publisher", "Ivan Shaw with Daedalus (Muse)");
+        key.SetValue("Publisher", "Ivan Shaw with Deadalus (Muse)");
         key.SetValue("InstallLocation", InstallDir);
     }
 

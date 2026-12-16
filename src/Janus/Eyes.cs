@@ -6,7 +6,7 @@ using System.Text;
 
 namespace Janus;
 
-// Eyeballs (0.6.0): structured live state so Daedalus is not blind
+// Eyeballs (0.6.0): structured live state so Deadalus is not blind
 // between screenshots. Own grant tier (default off, live in trusted
 // mode, cleared by Stop/kill switch/token rotation).
 //
@@ -146,7 +146,7 @@ internal static class EyesService
     {
         var screen = ScreenCapture.VirtualScreen;
         // Normalized 0-1000 centre, matching the mouse coordinate
-        // space, so Daedalus can click a window it just listed.
+        // space, so Deadalus can click a window it just listed.
         int centerX = screen.Width > 0
             ? Math.Clamp((int)Math.Round((w.X + w.Width / 2.0 - screen.Left) * 1000.0 / screen.Width), 0, 1000)
             : 0;

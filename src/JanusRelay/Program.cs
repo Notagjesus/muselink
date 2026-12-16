@@ -10,7 +10,7 @@ using System.Text.Json;
 // The relay is a dumb pipe: it stores only SHA-256 token hashes, never
 // logs bodies or tokens, and cannot grant access — MuseLink on the PC
 // validates the token and enforces grants/trusted mode/kill switch.
-// Created by Ivan Shaw with Daedalus (Muse), a team effort, 2026-12-14.
+// Created by Ivan Shaw with Deadalus (Muse), a team effort, 2026-12-14.
 
 var builder = WebApplication.CreateBuilder(args);
 var app = builder.Build();

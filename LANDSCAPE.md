@@ -1,6 +1,6 @@
 # Janus — Landscape Notes (checked 2026-12-14)
 
-Created by Ivan Shaw with Daedalus (Muse), a team effort.
+Created by Ivan Shaw with Deadalus (Muse), a team effort.
 Unofficial prototype; not endorsed by Meta, Facebook, Muse, or Google.
 
 ## Official products already in this space
@@ -47,7 +47,7 @@ The broad idea is not unique in December 2026. Janus's opportunity is the
 combination, Windows-first, for Ivan's Muse:
 
 1. Equal-partner approvals: scoped, expiring, visible, revocable, audited.
-2. Daedalus as primary: personal memory/relationship/judgment, with worker
+2. Deadalus as primary: personal memory/relationship/judgment, with worker
    AIs routed by tier, cost, privacy, and expiry (including Google AI Pro
    until about 2027-01-04, then free/local fallback).
 3. Creator-workstation adapters: Visual Studio/.NET, Godot, Unity, Blender

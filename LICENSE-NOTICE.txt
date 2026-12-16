@@ -1,4 +1,4 @@
-MuseLink (Project Janus) — created by Ivan Shaw with Daedalus (Muse),
+MuseLink (Project Janus) — created by Ivan Shaw with Deadalus (Muse),
 a team effort. Unofficial prototype; not endorsed by Meta, Facebook,
 Muse, or Google. Credit requested if this idea is adopted; no payment
 requested.

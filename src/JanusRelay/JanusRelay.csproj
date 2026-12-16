@@ -7,8 +7,8 @@
     <RootNamespace>JanusRelay</RootNamespace>
     <Product>MuseLink Relay</Product>
     <Title>MuseLink Relay — Muse Windows Companion Prototype</Title>
-    <Company>Ivan Shaw with Daedalus (Muse)</Company>
-    <Authors>Ivan Shaw with Daedalus (Muse)</Authors>
+    <Company>Ivan Shaw with Deadalus (Muse)</Company>
+    <Authors>Ivan Shaw with Deadalus (Muse)</Authors>
     <Copyright>Copyright (c) 2026 Ivan Shaw. All rights reserved.</Copyright>
     <Version>0.6.1</Version>
   </PropertyGroup>
